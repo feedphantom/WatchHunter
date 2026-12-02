@@ -1,0 +1,18 @@
+[server]
+address = "127.0.0.1"
+port = 8510
+headless = true
+maxUploadSize = 20
+runOnSave = false
+fileWatcherType = "poll"
+
+[browser]
+serverAddress = "localhost"
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#ff4b62"
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#25262f"
+textColor = "#f5f7fb"

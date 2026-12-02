@@ -1,0 +1,306 @@
+"""WatchHunter Streamlit UI. All public-source requests require an explicit action."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+
+import streamlit as st
+
+from hunter_common import load_bundle, safe_web_url, setup_page, t
+from hunter_bridge import index_bundle, render_case_handoff
+from watchhunter.collector import collect, ensure_demo_rule
+from watchhunter.core import STATUSES, Store, export_alerts
+from watchhunter.sources import SOURCE_BY_ID, SOURCES
+from watchhunter import scheduler
+from watchhunter.integration import index_saved_alerts
+
+
+def source_name(value):
+    return t("DEMO ficticia", "Fictional DEMO") if value == "demo" else SOURCE_BY_ID[value].name if value in SOURCE_BY_ID else value
+
+
+def status_name(value):
+    return {"pending": t("Pendiente", "Pending"), "reviewed": t("Revisada", "Reviewed"),
+            "dismissed": t("Descartada", "Dismissed")}.get(value, value)
+
+
+def run_name(value):
+    return {"success": t("Correcta", "Success"), "partial": t("Parcial · hay errores", "Partial · source errors"),
+            "failed": t("Fallida", "Failed"), "running": t("En curso o interrumpida", "Running or interrupted")}.get(value, value)
+
+
+def flash():
+    message = st.session_state.pop("watch_message", None)
+    if message:
+        st.success(message)
+    warning = st.session_state.pop("watch_warning", None)
+    if warning:
+        st.warning(warning)
+
+
+def show_result(result):
+    message = t("Consulta terminada", "Poll completed") + f": {result['events_seen']} " + t("registros", "records") + f", {result['events_new']} " + t("nuevos", "new") + f", {result['alerts_new']} " + t("alertas nuevas", "new alerts") + "."
+    (st.success if result["ok"] else st.warning)(message)
+    for row in result["results"]:
+        if row.get("index_error"):
+            st.warning(t("Índice compartido no actualizado: ", "Shared index was not updated: ") + row["index_error"])
+        if row["status"] == "error":
+            st.error(f"{source_name(row['source'])}: {row['error']}")
+        elif not row["records"]:
+            st.info(source_name(row["source"]) + t(": respuesta válida sin registros. No acredita ausencia de amenazas.", ": valid response with no records. This does not establish an absence of threats."))
+
+
+def schedule_controls(selected):
+    st.markdown("#### " + t("Vigilancia en segundo plano", "Background monitoring"))
+    current = scheduler.status()
+    st.write(t("Estado", "Status") + ": **" + current["state"] + "** · PID: " + str(current.get("pid") or "—"))
+    if current.get("error"):
+        st.error(current["error"])
+    columns = st.columns(3)
+    interval = columns[0].number_input(t("Intervalo (segundos)", "Interval (seconds)"), min_value=60, max_value=604800, value=current.get("interval", 1800), step=60)
+    columns[1].metric(t("Intentos del proceso", "Worker attempts"), current.get("attempts", 0))
+    next_run = current.get("next_run")
+    columns[2].write(t("Próxima ejecución (UTC): ", "Next run (UTC): ") + (datetime.fromtimestamp(next_run, timezone.utc).isoformat(timespec="seconds") if next_run else "—"))
+    st.caption(t("Último intento: ", "Last attempt: ") + str(current.get("last_attempt") or "—") + " · " + t("Última finalizada: ", "Last completed: ") + str(current.get("last_run") or "—"))
+    demo = st.checkbox(t("Programar solo demo ficticia sin red", "Schedule fictional offline demo only"), value=bool(current.get("demo")), disabled=current.get("active", False))
+    actions = st.columns(3)
+    if actions[0].button(t("Iniciar vigilancia", "Start monitoring"), disabled=current.get("active", False) or (not selected and not demo), width="stretch"):
+        try:
+            state = scheduler.start(int(interval), selected, demo)
+            st.session_state["watch_message"] = t("Estado del recolector: ", "Collector state: ") + state["state"]
+            st.rerun()
+        except (ValueError, sqlite3.Error, OSError) as error:
+            st.error(str(error))
+    if actions[1].button(t("Detener vigilancia", "Stop monitoring"), disabled=not current.get("active", False), width="stretch"):
+        state = scheduler.stop()
+        st.session_state["watch_message"] = t("Estado del recolector: ", "Collector state: ") + state["state"]
+        st.rerun()
+    if actions[2].button(t("Actualizar estado", "Refresh status"), width="stretch"):
+        st.rerun()
+    if current.get("active"):
+        st.caption(t("Fuentes activas: ", "Active sources: ") + (t("DEMO ficticia", "Fictional DEMO") if current.get("demo") else ", ".join(source_name(s) for s in current.get("sources", []))))
+    if current.get("last_result"):
+        with st.expander(t("Resultado de la última ejecución programada", "Last scheduled run result")):
+            show_result(current["last_result"])
+    st.caption(t("El proceso continúa al cerrar esta pestaña o Streamlit. El intervalo empieza al terminar cada consulta. Para cambiar configuración, detén e inicia. Detener termina la fuente en curso; «stopping» puede durar hasta su timeout. Apagar o reiniciar el equipo detiene el proceso; vuelve a iniciarlo explícitamente.", "The worker continues after this tab or Streamlit closes. The interval starts after each poll completes. Stop and start to change settings. Stop lets the current source finish; ‘stopping’ may last until its timeout. Shutdown or reboot stops the worker; explicitly start it again."))
+
+
+def overview(store):
+    st.subheader(t("Tu vigilancia, de un vistazo", "Your monitoring at a glance"))
+    stats = store.stats()
+    for column, key, label in zip(st.columns(4), ("rules", "events", "alerts", "pending"),
+                                 (t("Objetivos activos", "Active targets"), t("Eventos guardados", "Stored events"), t("Coincidencias", "Matches"), t("Pendientes", "Pending"))):
+        column.metric(label, stats[key])
+    st.caption(t("Los contadores incluyen la demo si se ha cargado. Una coincidencia indica una mención; requiere validación humana.", "Counts include the demo if loaded. A match indicates a mention and requires human validation."))
+    st.divider()
+    left, right = st.columns([1.5, 1])
+    with left:
+        st.markdown("#### " + t("Consultar fuentes públicas", "Poll public sources"))
+        selected = st.multiselect(t("Fuentes a consultar", "Sources to poll"), list(SOURCE_BY_ID), default=list(SOURCE_BY_ID), format_func=source_name)
+        st.caption(t("La consulta manual usa el botón. Para sondeo continuo, inicia la vigilancia más abajo.", "Use the button for a manual poll. Start monitoring below for continuous polling."))
+        if st.button(t("Consultar ahora", "Poll now"), type="primary", disabled=not selected, width="stretch"):
+            with st.spinner(t("Consultando fuentes…", "Polling sources…")):
+                result = collect(store, selected)
+            st.session_state["watch_last_result"] = result
+            st.rerun()
+        result = st.session_state.get("watch_last_result")
+        if result:
+            show_result(result)
+    with right:
+        st.markdown("#### " + t("Prueba offline", "Offline trial"))
+        st.write(t("Carga 3 avisos ficticios y el objetivo «DEMO · Acme». Dos avisos deberían coincidir. Puedes repetirlo sin duplicados.", "Load 3 fictional notices and the ‘DEMO · Acme’ target. Two notices should match. Repeating it creates no duplicates."))
+        if st.button(t("Cargar demo sin red", "Load demo without network"), width="stretch"):
+            ensure_demo_rule(store)
+            st.session_state["watch_last_result"] = collect(store, demo=True)
+            st.rerun()
+    st.divider()
+    schedule_controls(selected)
+    st.divider()
+    st.markdown("#### " + t("Último estado de las fuentes", "Latest source status"))
+    last = {}
+    for run in store.runs(200):
+        for result in run["results"]:
+            last.setdefault(result["source"], result)
+    for source in SOURCES:
+        result = last.get(source.id)
+        if not result:
+            st.info(source.name + t(" · Sin consultar", " · Never polled"))
+        elif result["status"] == "error":
+            st.error(source.name + " · " + result["at"] + " · " + result["error"])
+        else:
+            st.write(f"✅ {source.name} · {result['records']} " + t("registros", "records") + " · " + result["at"])
+    st.info(t("Se consultan instantáneas públicas, no un histórico completo. La primera consulta puede traer avisos antiguos; «nuevo» significa nuevo en tu base local.", "Public snapshots are collected, not a complete historical archive. The first poll can return old notices; ‘new’ means new to your local database."))
+
+
+def targets(store):
+    st.subheader(t("Objetivos y alias", "Targets and aliases"))
+    st.write(t("Un objetivo puede agrupar una organización, producto, dominio o CVE y sus alias. Se busca texto literal, sin distinguir mayúsculas y con límites de palabra. Los dominios admiten subdominios reales.", "A target groups an organization, product, domain or CVE and its aliases. Matching uses literal text, case-insensitive word boundaries. Domain aliases include genuine subdomains."))
+    with st.form("add_rule", clear_on_submit=True):
+        name = st.text_input(t("Nombre del objetivo", "Target name"), max_chars=100, placeholder="Acme")
+        terms = st.text_area(t("Términos y alias · uno por línea", "Terms and aliases · one per line"), height=130, placeholder="Acme\nexample.com\nAcme Gateway")
+        st.caption(t("De 1 a 30 términos, 2–160 caracteres. Evita alias demasiado genéricos. No se interpretan expresiones regulares.", "1–30 terms, 2–160 characters. Avoid overly broad aliases. Regular expressions are not interpreted."))
+        if st.form_submit_button(t("Crear objetivo", "Create target"), type="primary"):
+            try:
+                store.add_rule(name, terms)
+                st.session_state["watch_message"] = t("Objetivo creado. Ya puedes consultar o reevaluar los eventos guardados.", "Target created. You can now poll sources or rematch stored events.")
+                st.rerun()
+            except (ValueError, sqlite3.IntegrityError) as error:
+                st.error(t("No se pudo crear el objetivo: ", "Could not create target: ") + str(error))
+    if st.button(t("Reevaluar eventos ya guardados", "Rematch stored events")):
+        _, count = store.rematch()
+        try:
+            index_saved_alerts(store)
+        except (ValueError, sqlite3.Error, OSError) as error:
+            st.warning(t("Índice compartido no actualizado: ", "Shared index was not updated: ") + str(error))
+        st.success(str(count) + t(" alertas creadas sobre material local. Las fechas de observación de la fuente no cambian.", " alerts created from local material. Source observation times remain unchanged."))
+    rules = store.rules()
+    if not rules:
+        st.info(t("Crea tu primer objetivo o carga la demo desde Resumen.", "Create your first target or load the demo from Overview."))
+    for rule in rules:
+        with st.expander(("🟢 " if rule["enabled"] else "⚪ ") + rule["name"], expanded=True):
+            st.write(" · ".join(rule["terms"]))
+            st.caption(t("Creado: ", "Created: ") + rule["created_at"])
+            columns = st.columns([1, 2, 1])
+            with columns[0]:
+                if st.button(t("Desactivar", "Deactivate") if rule["enabled"] else t("Activar", "Activate"), key=f"enable-{rule['id']}"):
+                    store.set_rule_enabled(rule["id"], not rule["enabled"])
+                    st.rerun()
+            with columns[1]:
+                confirmed = st.checkbox(t("Confirmo borrar el objetivo y sus alertas", "Confirm deleting this target and its alerts"), key=f"delete-confirm-{rule['id']}")
+            with columns[2]:
+                if st.button(t("Borrar", "Delete"), key=f"delete-{rule['id']}", disabled=not confirmed):
+                    result = store.delete_rule(rule["id"])
+                    if result.get("index_error"):
+                        st.session_state["watch_warning"] = t("Objetivo borrado; índice compartido no actualizado: ", "Target deleted; shared index was not updated: ") + result["index_error"]
+                    st.rerun()
+            st.caption(t("Desactivar detiene nuevas coincidencias y conserva las alertas. Borrar elimina las alertas de este objetivo; los eventos permanecen.", "Deactivation stops new matches and keeps alerts. Deletion removes this target’s alerts; stored events remain."))
+
+
+def news(store):
+    st.subheader(t("Novedades y revisión", "Updates and review"))
+    filters = st.columns(4)
+    source = filters[0].selectbox(t("Fuente", "Source"), [None, *SOURCE_BY_ID, "demo"], format_func=lambda value: t("Todas", "All") if value is None else source_name(value))
+    status = filters[1].selectbox(t("Estado", "Status"), [None, *STATUSES], format_func=lambda value: t("Todos", "All") if value is None else status_name(value))
+    rule_map = {rule["id"]: rule["name"] for rule in store.rules()}
+    rule = filters[2].selectbox(t("Objetivo", "Target"), [None, *rule_map], format_func=lambda value: t("Todos", "All") if value is None else rule_map[value])
+    demo = filters[3].selectbox(t("Datos", "Data"), ["live", "all", "demo"], format_func=lambda value: {"live": t("Solo fuentes públicas", "Public sources only"), "all": t("Incluir demo", "Include demo"), "demo": t("Solo demo ficticia", "Fictional demo only")}[value])
+    query = st.text_input(t("Filtrar título o resumen", "Filter title or summary"))
+    rows = store.alerts(source, status, rule, None if demo == "all" else demo == "demo")
+    if query:
+        rows = [row for row in rows if query.casefold() in (row["title"] + " " + row["summary"]).casefold()]
+    st.caption(str(len(rows)) + t(" coincidencias visibles · máximo 2000, ordenadas por última observación. La exportación usa estos filtros.", " visible matches · maximum 2000, sorted by latest observation. Export uses these filters."))
+    if not rows:
+        st.info(t("No hay coincidencias para estos filtros. Si cargaste la demo, selecciona «Solo demo ficticia».", "No matches for these filters. If you loaded the demo, select ‘Fictional demo only’."))
+        return
+    st.dataframe([{t("ID", "ID"): row["alert_id"], t("Objetivo", "Target"): row["rule_name"],
+        t("Título", "Title"): row["title"], t("Fuente", "Source"): source_name(row["source"]),
+        t("Estado", "Status"): status_name(row["status"]), t("Primera observación", "First seen"): row["first_seen"],
+        t("Última observación", "Last seen"): row["last_seen"]} for row in rows], hide_index=True, width="stretch")
+    try:
+        bundle = export_alerts(rows)
+        payload = json.dumps(bundle, ensure_ascii=False, indent=2)
+        load_bundle(payload)
+        st.download_button(t("Exportar coincidencias a CaseHunter (JSON)", "Export matches to CaseHunter (JSON)"), payload,
+                           file_name="watchhunter-bundle.json", mime="application/json", width="stretch")
+        try:
+            index_bundle(bundle)
+        except (ValueError, sqlite3.Error, OSError) as error:
+            st.warning(t("Índice compartido no actualizado: ", "Shared index was not updated: ") + str(error))
+        render_case_handoff(bundle, key="watchhunter_filtered_case", language=st.session_state.get("ui_language", "es"))
+    except ValueError as error:
+        st.error(t("Exportación no disponible; reduce los filtros: ", "Export unavailable; narrow the filters: ") + str(error))
+    st.divider()
+    by_id = {row["alert_id"]: row for row in rows}
+    selected = st.selectbox(t("Abrir detalle", "Open detail"), list(by_id), format_func=lambda value: f"#{value} · {by_id[value]['title'][:140]}")
+    row = by_id[selected]
+    # Source text is untrusted: plain text prevents Markdown images/links fetching
+    # remote content merely because an analyst opens the detail.
+    st.text(row["title"])
+    if row["is_demo"]:
+        st.warning(t("DEMO · datos ficticios, sin incidente real.", "DEMO · fictional data, no real incident."))
+    st.text(row["summary"] or t("Sin resumen proporcionado por la fuente.", "No summary supplied by the source."))
+    url = safe_web_url(row["source_url"])
+    if url:
+        st.link_button(t("Abrir referencia pública", "Open public reference"), url)
+    st.caption(t("Fecha publicada: ", "Published: ") + (row["event_at"] or t("No disponible", "Not available")) + " · " + t("Tipo: ", "Kind: ") + row["kind"])
+    st.write(t("Motivo de coincidencia", "Match explanation"))
+    st.dataframe(row["matches"], hide_index=True, width="stretch")
+    new_status = st.selectbox(t("Estado de revisión", "Review status"), list(STATUSES), index=STATUSES.index(row["status"]), format_func=status_name, key=f"review-{selected}-{row['status']}")
+    if st.button(t("Guardar revisión", "Save review"), type="primary"):
+        store.set_status(selected, new_status)
+        try:
+            index_saved_alerts(store, row["source"])
+        except (ValueError, sqlite3.Error, OSError) as error:
+            st.warning(t("Índice compartido no actualizado: ", "Shared index was not updated: ") + str(error))
+        st.session_state["watch_message"] = t("Revisión guardada.", "Review saved.")
+        st.rerun()
+    with st.expander(t("Trazabilidad y evidencia normalizada", "Provenance and normalized evidence")):
+        st.json({"event_id": row["id"], "alert_id": row["alert_id"], "source": row["source"],
+                 "first_seen": row["first_seen"], "last_seen": row["last_seen"],
+                 "alert_first_seen": row["alert_first_seen"], "alert_last_seen": row["alert_last_seen"],
+                 "rule": row["rule_name"], "severity": row["severity"], "evidence": row["evidence"]})
+
+
+def history(store):
+    st.subheader(t("Historial de consultas", "Polling history"))
+    st.caption(t("Últimas 200 ejecuciones locales. «Parcial» y «Fallida» indican errores; consulta el detalle. Una ejecución interrumpida puede permanecer «En curso».", "Latest 200 local runs. ‘Partial’ and ‘Failed’ indicate errors; inspect the detail. Interrupted runs can remain ‘Running’."))
+    runs = store.runs(200)
+    if not runs:
+        st.info(t("Todavía no se ha consultado ninguna fuente.", "No sources have been polled yet."))
+    for run in runs:
+        label = f"#{run['id']} · {run['started_at']} · {run['mode'].upper()} · {run_name(run['status'])}"
+        with st.expander(label, expanded=run == runs[0]):
+            st.write(f"{run['events_seen']} " + t("registros recibidos", "records received") + f" · {run['events_new']} " + t("eventos nuevos", "new events") + f" · {run['alerts_new']} " + t("alertas nuevas", "new alerts"))
+            st.caption(t("Finalizó: ", "Finished: ") + (run["finished_at"] or "—"))
+            for result in run["results"]:
+                if result["status"] == "error":
+                    st.error(source_name(result["source"]) + " · " + result["error"])
+                else:
+                    st.write("✅ " + source_name(result["source"]) + f" · {result['records']} " + t("registros", "records") + f" · {result['seconds']} s")
+            with st.expander(t("JSON de ejecución", "Run JSON")):
+                st.json(run["results"])
+
+
+def sources_page(store):
+    st.subheader(t("Fuentes y alcance", "Sources and coverage"))
+    last = {}
+    for run in store.runs(200):
+        for result in run["results"]:
+            last.setdefault(result["source"], result)
+    for source in SOURCES:
+        with st.container(border=True):
+            st.markdown("#### " + source.name)
+            st.write(t(source.scope_es, source.scope_en))
+            st.link_button(t("Endpoint público fijo", "Fixed public endpoint"), source.url)
+            result = last.get(source.id)
+            if result:
+                (st.error if result["status"] == "error" else st.caption)(t("Último intento: ", "Last attempt: ") + result["at"] + " · " + (result.get("error") or f"{result['records']} " + t("registros", "records")))
+            else:
+                st.caption(t("Sin consultar · no se comprueba al abrir", "Never polled · not checked on startup"))
+    with st.expander(t("Interpretar las coincidencias", "Interpreting matches")):
+        st.write(t("Las menciones de víctimas son afirmaciones de terceros sin verificar. KEV refleja explotación conocida y no detecta activos vulnerables en tu red. Las menciones necesitan validación antes de considerarlas un incidente propio.", "Victim mentions are unverified third-party claims. KEV reflects known exploitation and does not detect vulnerable assets in your network. Mentions need validation before treating them as your own incident."))
+    st.markdown("#### " + t("Recogida programada", "Scheduled collection"))
+    st.write(t("Desde Resumen puedes iniciar, detener y revisar el proceso independiente de vigilancia. También puedes controlarlo por CLI. No se inicia automáticamente al abrir la interfaz.", "From Overview, start, stop and inspect the detached monitoring process. You can also control it with the CLI. Opening the UI does not start it automatically."))
+    st.code('.\\.venv\\Scripts\\python.exe -m watchhunter.scheduler status', language="powershell")
+    st.code('.\\.venv\\Scripts\\python.exe .\\collector.py --loop --interval 1800', language="powershell")
+    st.code('.\\.venv\\Scripts\\python.exe .\\collector.py --once', language="powershell")
+    st.caption(t("Base local: ", "Local database: ") + str(store.path))
+    with st.expander(t("Límites de recogida", "Collection limits")):
+        st.write(t("Solo endpoints HTTPS fijos, TLS verificado, tiempo de conexión 5 s y lectura 25 s por operación, máximo 8 MiB por respuesta, RSS limitado a 1000 entradas y Ransomwhere a los primeros 100 registros. Máximo 2 redirecciones HTTPS a hosts oficiales permitidos; DTD/ENTITY rechazadas. Las fuentes pueden cambiar o quedar inaccesibles; se registra el error sin simular datos.", "Fixed HTTPS endpoints only, verified TLS, 5 s connection and 25 s read-operation timeout, 8 MiB response cap, RSS limited to 1000 entries and Ransomwhere to the first 100 returned records. At most 2 HTTPS redirects to allowlisted official hosts; DTD/ENTITY declarations rejected. Sources may change or become unavailable; failures are logged without simulated results."))
+
+
+def main():
+    setup_page("WatchHunter", "Vigilancia pública y coincidencias locales · Public monitoring and local matching", "📡")
+    store = Store()
+    navigation = st.sidebar.radio(t("Espacio de trabajo", "Workspace"), ["overview", "targets", "news", "runs", "sources"],
+        format_func=lambda value: {"overview": t("Resumen", "Overview"), "targets": t("Objetivos", "Targets"),
+                                  "news": t("Novedades", "Updates"), "runs": t("Ejecuciones", "Runs"), "sources": t("Fuentes y alcance", "Sources and coverage")}[value])
+    st.sidebar.caption(t("Los datos se guardan en este equipo. No hay consultas de red al abrir la aplicación.", "Data is saved on this computer. Opening the application makes no network requests."))
+    flash()
+    {"overview": overview, "targets": targets, "news": news, "runs": history, "sources": sources_page}[navigation](store)
+
+
+if __name__ == "__main__":
+    main()

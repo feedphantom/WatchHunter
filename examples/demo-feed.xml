@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+<title>WatchHunter DEMO — fictional offline feed</title>
+<link>https://example.com/</link><description>Fictional data for demonstration only</description>
+<item><title>[DEMO] Acme Gateway: aviso ficticio CVE-2099-0001</title>
+<link>https://example.com/demo/advisory-001</link><guid>watchhunter-demo-001</guid>
+<pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate>
+<description>DATOS FICTICIOS / FICTIONAL DATA. This is a sample advisory for Acme Gateway at gateway.example.com. No real vulnerability or victim is asserted.</description></item>
+<item><title>[DEMO] Acme Labs: alerta simulada</title>
+<link>https://example.com/demo/advisory-002</link><guid>watchhunter-demo-002</guid>
+<pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate>
+<description>DATOS FICTICIOS / FICTIONAL DATA. Simulated notice about Acme Labs for offline validation of local matching and review workflow.</description></item>
+<item><title>[DEMO] Otra organización sin coincidencia</title>
+<link>https://example.net/demo/advisory-003</link><guid>watchhunter-demo-003</guid>
+<description>FICTIONAL DATA. Unrelated sample for checking that unrelated items do not generate alerts.</description></item>
+</channel></rss>
