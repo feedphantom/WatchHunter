@@ -1,10 +1,10 @@
 # WatchHunter
 
-MVP local de la suite Hunter para vigilar menciones en fuentes públicas, revisarlas y exportarlas a CaseHunter. APTHunter sirve como catálogo ATT&CK e InfoHunter como consulta OSINT puntual; WatchHunter conserva el seguimiento y las fechas de observación.
+Local MVP of the Hunter suite for monitoring mentions in public sources, reviewing them, and exporting them to CaseHunter. APTHunter serves as an ATT&CK catalog and InfoHunter as an on-demand OSINT lookup; WatchHunter keeps the monitoring history and observation dates.
 
-## Puesta en marcha
+## Getting started
 
-Requiere Python 3.11 o posterior. Desde esta carpeta, `run.ps1` prepara o utiliza el entorno virtual y abre Streamlit. También puedes preparar el entorno manualmente:
+Requires Python 3.11 or later. From this folder, `run.ps1` prepares or uses the virtual environment and opens Streamlit. You can also prepare the environment manually:
 
 ```powershell
 py -3 -m venv .venv
@@ -12,103 +12,105 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run app.py --server.address localhost --server.port 8510
 ```
 
-Selecciona Español o English en la barra lateral. La aplicación no hace consultas de red al arrancar: utiliza **Consultar ahora** o inicia explícitamente **Vigilancia en segundo plano**. Los datos se guardan en `data/watchhunter.db`, relativa a esta instalación. Puedes cambiar la carpeta mediante `WATCHHUNTER_DATA_DIR`; la CLI manual también admite `--db C:\ruta\watchhunter.db`. Ninguna fuente básica necesita una clave API.
+Select Spanish or English in the sidebar. The application does not make network requests on startup: use **Query now** or explicitly start **Background monitoring**. Data is saved in `data/watchhunter.db`, relative to this installation. You can change the folder with `WATCHHUNTER_DATA_DIR`; the manual CLI also accepts `--db C:\path\watchhunter.db`. None of the basic sources requires an API key.
 
-## Flujo de uso
+## Workflow
 
-1. En **Objetivos**, crea un nombre y añade sus términos o alias, uno por línea. Se admiten 1–30 alias de 2–160 caracteres. Son texto literal, sin expresiones regulares y sin distinguir mayúsculas. Se respetan límites de palabra; un dominio como `example.com` coincide también con `gateway.example.com`, pero no con `example.com.evil`.
-2. En **Resumen**, selecciona las fuentes y pulsa **Consultar ahora**. Cada fuente tiene su propio resultado; una fuente inaccesible produce un error visible y no impide conservar las demás.
-3. En **Novedades**, filtra por fuente, objetivo, estado y datos reales/demo. Abre el detalle para ver el alias, el campo y el fragmento que provocaron la coincidencia. Marca la alerta como pendiente, revisada o descartada. Las consultas repetidas conservan esa decisión.
-4. Exporta las coincidencias filtradas mediante **Exportar coincidencias a CaseHunter (JSON)** o utiliza **Añadir al expediente** para seleccionar un expediente abierto y enviar el mismo conjunto. El envío se conserva localmente hasta que CaseHunter lo incorpore. El archivo usa `hunter.bundle/v1`, incluye identificadores estables, entidades, evidencia, fechas, estado y la marca de demo. Máximo 2000 coincidencias visibles/exportables por consulta de UI; estrecha los filtros para conjuntos mayores o para respetar el límite de 10 MiB del contrato.
-5. En **Ejecuciones**, revisa las fechas y los errores por fuente. En **Fuentes y alcance**, consulta los endpoints y las limitaciones.
+1. Under **Targets**, create a name and add its terms or aliases, one per line. You can add 1–30 aliases, each 2–160 characters long. They are literal text, not regular expressions, and matching is case-insensitive. Word boundaries are respected; a domain such as `example.com` also matches `gateway.example.com`, but not `example.com.evil`.
+2. Under **Overview**, select sources and click **Query now**. Each source has its own result; an inaccessible source produces a visible error and does not prevent results from other sources from being retained.
+3. Under **Updates**, filter by source, target, status, and real/demo data. Open a detail to see the alias, field, and excerpt that caused the match. Mark the alert as pending, reviewed, or dismissed. Repeated queries preserve that decision.
+4. Export the filtered matches using **Export matches to CaseHunter (JSON)**, or use **Add to case** to select an open case and send the same set. The delivery is retained locally until CaseHunter imports it. The file uses `hunter.bundle/v1` and includes stable IDs, entities, evidence, dates, status, and the demo marker. A UI query can display/export up to 2,000 matches; narrow the filters for larger sets or to stay within the contract’s 10 MiB size limit.
+5. Under **Runs**, review dates and errors by source. Under **Sources and coverage**, review endpoints and limitations.
 
-Desactivar un objetivo conserva sus alertas y detiene nuevas coincidencias. Borrarlo exige la casilla de confirmación y elimina sus alertas; los eventos permanecen en la base local. **Reevaluar eventos ya guardados** aplica objetivos activos al material local sin hacer red y sin alterar la fecha de observación de la fuente.
+Disabling a target preserves its alerts and stops new matches. Deleting a target requires checking the confirmation box and deletes its alerts; events remain in the local database. **Reevaluate stored events** applies active targets to local material without making network requests and without changing the source observation date.
 
-## Demo y pruebas sin conexión
+## Offline demo and tests
 
-**Cargar demo sin red** añade el objetivo `DEMO · Acme` y tres avisos explícitamente ficticios de `examples/demo-feed.xml`. Dos coinciden; repetir la carga no duplica eventos ni alertas. La demo aparece separada por su fuente, tipo y marca de evidencia. En Novedades, elige **Solo demo ficticia** o **Incluir demo** para verla. No representa incidentes ni vulnerabilidades reales.
+**Load offline demo** adds the target `DEMO · Acme` and three explicitly fictional notices from `examples/demo-feed.xml`. Two match; loading it again does not duplicate events or alerts. The demo is kept separate by source, type, and evidence marker. Under Updates, choose **Fictional demo only** or **Include demo** to view it. It does not represent real incidents or vulnerabilities.
 
 ```powershell
 .\.venv\Scripts\python.exe collector.py --once --demo --db .\data\offline-demo.db
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Las pruebas usan bases temporales y fixtures locales. Cubren límites de coincidencia, dominios y alias, deduplicación, fechas, estados persistidos, transacciones, errores XML/JSON, límite de respuesta, TLS, aislamiento de fallos, exportación y arranque/navegación Streamlit sin red.
+Tests use temporary databases and local fixtures. They cover match boundaries, domains and aliases, deduplication, dates, persisted statuses, transactions, XML/JSON errors, response size limits, TLS, fault isolation, exports, and Streamlit startup/navigation without network access.
 
-## Recolector manual y programado
+## Manual and scheduled collector
 
-En **Resumen → Vigilancia en segundo plano**, selecciona las fuentes de arriba, fija un intervalo de 60 a 604800 segundos y pulsa **Iniciar vigilancia**. El proceso real tiene PID propio y continúa si cierras la pestaña o Streamlit. Se muestran estado, intentos de ese proceso, último intento, última consulta finalizada, próxima ejecución UTC y resultado por fuente. **Actualizar estado** vuelve a leer el estado local sin consultar fuentes. Para cambiar el intervalo o las fuentes, detén e inicia el proceso. La casilla de demo programa únicamente datos ficticios offline.
+Under **Overview → Background monitoring**, select the sources listed above, set an interval from 60 to 604,800 seconds, and click **Start monitoring**. The actual worker runs as a separate process with its own PID and continues if you close the tab or Streamlit. The UI shows its status, attempts for that process, last attempt, last completed query, next UTC run, and result by source. **Refresh status** rereads the local status without querying sources. To change the interval or sources, stop and restart the process. The demo checkbox schedules fictional offline data only.
 
-**Detener vigilancia** solicita una parada cooperativa: deja terminar la fuente en curso y omite las restantes. La UI espera como máximo seis segundos; puede mostrar `stopping` hasta que esa fuente termine o agote su timeout. No mata procesos por PID. Apagar o reiniciar el equipo detiene el proceso; vuelve a iniciarlo explícitamente. No instala un servicio ni una tarea del sistema.
+**Stop monitoring** requests a cooperative shutdown: the current source is allowed to finish, and the remaining sources are skipped. The UI waits up to six seconds; it may show `stopping` until that source finishes or reaches its timeout. It does not kill processes by PID. Shutting down or restarting the computer stops the process; start it again explicitly. No system service or scheduled task is installed.
 
-El mismo controlador está disponible para el Hub y por CLI, siempre con JSON en stdout:
+The same controller is available to the Hub and through the CLI; it always writes JSON to stdout:
 
 ```powershell
 .\.venv\Scripts\python.exe -m watchhunter.scheduler status
 .\.venv\Scripts\python.exe -m watchhunter.scheduler start --interval 1800 --sources cert_eu cisa_advisories incibe
 .\.venv\Scripts\python.exe -m watchhunter.scheduler stop
 
-# Prueba programada offline; detenerla con el mismo comando stop.
+# Offline scheduled test; stop it with the same stop command.
 .\.venv\Scripts\python.exe -m watchhunter.scheduler start --interval 60 --demo
 ```
 
-API local: `watchhunter.scheduler.status()`, `start(interval: int, sources: list[str], demo=False)` y `stop()` devuelven un diccionario. Los estados son `stopped`, `starting`, `running`, `stopping`, `stale`, `failed` o `error`; `active` indica una concesión vigente. `pid` es informativo, `heartbeat` y `next_run` son Unix UTC; las fechas de intento/finalización son ISO UTC. `last_result` conserva el resultado normalizado del recolector. Los errores de configuración de la CLI devuelven código 1 y JSON. Un segundo `start` devuelve la instancia activa sin crear otra ni cambiar su configuración.
+Local API: `watchhunter.scheduler.status()`, `start(interval: int, sources: list[str], demo=False)`, and `stop()` return a dictionary. The statuses are `stopped`, `starting`, `running`, `stopping`, `stale`, `failed`, or `error`; `active` indicates a current lease. `pid` is informational; `heartbeat` and `next_run` are Unix UTC timestamps; attempt/completion dates are ISO UTC. `last_result` retains the collector’s normalized result. CLI configuration errors return exit code 1 and JSON. A second `start` returns the active instance without creating another one or changing its configuration.
 
-El estado y la exclusión mutua usan `data/scheduler.sqlite3`: concesión SQLite con token aleatorio, heartbeat cada 0,5 s y caducidad de 30 s. Un estado caducado nunca se interpreta como PID autorizado para terminar otro proceso. Los errores de estado se muestran y no se ejecutan como comandos. La salida del trabajador se conserva en `data/scheduler.log` (rotación al iniciar por encima de 5 MiB). `WATCHHUNTER_DATA_DIR` cambia conjuntamente la base y el estado. `status` no crea la base ni inicia procesos; la UI tampoco reanuda automáticamente un trabajador detenido.
+Status and mutual exclusion use `data/scheduler.sqlite3`: a SQLite lease with a random token, a heartbeat every 0.5 seconds, and a 30-second expiration. An expired status is never treated as authorization to terminate another process by PID. Status errors are displayed and are not executed as commands. Worker output is retained in `data/scheduler.log` (rotated on startup if it exceeds 5 MiB). `WATCHHUNTER_DATA_DIR` changes the database and status location together. `status` does not create the database or start processes; the UI also does not automatically resume a stopped worker.
 
-El recolector manual sigue disponible:
+The manual collector remains available:
 
 ```powershell
-# Una instantánea; devuelve código 1 si alguna fuente falla.
+# One snapshot; returns exit code 1 if any source fails.
 .\.venv\Scripts\python.exe collector.py --once
 
-# Sondeo cada 30 minutos después de finalizar la consulta anterior.
+# Poll every 30 minutes after the previous query finishes.
 .\.venv\Scripts\python.exe collector.py --loop --interval 1800
 
-# Subconjunto y base explícita.
+# A subset of sources and an explicit database.
 .\.venv\Scripts\python.exe collector.py --once --sources cert_eu cisa_kev --db .\data\watchhunter.db
 ```
 
-El intervalo mínimo es 60 segundos. `collector.py --loop` es un bucle en primer plano independiente del controlador: cerrar su consola lo detiene; `Ctrl+C` también. Para programarlo con el Programador de tareas de Windows, utiliza como programa la ruta absoluta de `.venv\Scripts\python.exe`, como argumentos la ruta absoluta de `collector.py` y `--once`, y como directorio inicial esta carpeta. Programa una repetición y evita instancias solapadas. No combines varios mecanismos para las mismas fuentes. La consola imprime un resumen JSON por ejecución.
+The minimum interval is 60 seconds. `collector.py --loop` is a foreground loop independent of the controller: closing its console stops it; `Ctrl+C` does too. To schedule it with Windows Task Scheduler, use the absolute path to `.venv\Scripts\python.exe` as the program, the absolute path to `collector.py` and `--once` as arguments, and this folder as the starting directory. Schedule a repetition and prevent overlapping instances. Do not combine multiple mechanisms for the same sources. The console prints a JSON summary for each run.
 
-SQLite usa WAL, claves externas, transacciones por lote de fuente y espera por bloqueos; la UI y el recolector pueden compartir una base. Guarda los archivos de datos con acceso restringido al usuario. Para copiar una base de forma consistente, detén los procesos o utiliza el mecanismo de copia de SQLite; con WAL activo no basta copiar únicamente el archivo `.db` abierto.
+SQLite uses WAL, foreign keys, per-source batch transactions, and lock waiting; the UI and collector can share a database. Keep data files restricted to your user account. To make a consistent database copy, stop the processes or use SQLite’s backup mechanism; while WAL is active, copying only the open `.db` file is not sufficient.
 
-## Fuentes y límites de cobertura
+## Sources and coverage limits
 
-| Fuente | Endpoint fijo | Alcance |
+| Source | Fixed endpoint | Coverage |
 |---|---|---|
-| CERT-EU | [security-advisories-rss](https://cert.europa.eu/publications/security-advisories-rss) | Ventana RSS de avisos; hasta 1000 entradas devueltas |
-| CERT-FR | [alerte/feed](https://www.cert.ssi.gouv.fr/alerte/feed/) | Ventana RSS de alertas; hasta 1000 entradas devueltas |
-| CISA KEV | [known_exploited_vulnerabilities.json](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json) | Instantánea del catálogo, hasta 10000 registros |
-| Ransomwhere | [api/victims](https://ransomwhere.org/api/victims) | Primeros 100 registros devueltos; afirmaciones de terceros sin verificar |
-| CISA Advisories | [all.xml](https://www.cisa.gov/cybersecurity-advisories/all.xml) | RSS oficial de avisos de ciberseguridad e ICS; hasta 1000 entradas |
-| CERT Polska | [en/atom.xml](https://cert.pl/en/atom.xml) | Investigaciones y avisos públicos en inglés; hasta 1000 entradas Atom |
-| NCSC UK Reports | [report-rss-feed.xml](https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml) | Informes públicos oficiales; hasta 1000 entradas |
-| INCIBE-CERT | [avisos/feed](https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed) | Avisos técnicos oficiales en español; hasta 1000 entradas |
-| JPCERT/CC | [jpcert-en.rdf](https://www.jpcert.or.jp/english/rss/jpcert-en.rdf) | Avisos y publicaciones oficiales en inglés, RSS RDF; hasta 1000 entradas |
+| CERT-EU | [security-advisories-rss](https://cert.europa.eu/publications/security-advisories-rss) | Advisory RSS window; up to 1,000 returned entries |
+| CERT-FR | [alerte/feed](https://www.cert.ssi.gouv.fr/alerte/feed/) | Alert RSS window; up to 1,000 returned entries |
+| CISA KEV | [known_exploited_vulnerabilities.json](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json) | Catalog snapshot; up to 10,000 records |
+| Ransomwhere | [api/victims](https://ransomwhere.org/api/victims) | First 100 returned records; unverified third-party claims |
+| CISA Advisories | [all.xml](https://www.cisa.gov/cybersecurity-advisories/all.xml) | Official cybersecurity and ICS advisory RSS; up to 1,000 entries |
+| CERT Polska | [en/atom.xml](https://cert.pl/en/atom.xml) | Public investigations and advisories in English; up to 1,000 Atom entries |
+| NCSC UK Reports | [report-rss-feed.xml](https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml) | Official public reports; up to 1,000 entries |
+| INCIBE-CERT | [avisos/feed](https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed) | Official technical advisories in Spanish; up to 1,000 entries |
+| JPCERT/CC | [jpcert-en.rdf](https://www.jpcert.or.jp/english/rss/jpcert-en.rdf) | Official advisories and publications in English, RSS RDF; up to 1,000 entries |
 
-Los cinco nuevos endpoints se verificaron con TLS y el parser real el 2 de diciembre de 2026: devolvieron 30, 100, 20, 10 y 6 entradas, respectivamente. Son ventanas variables, no compromisos de cantidad ni disponibilidad. **Fuentes y alcance** muestra la salud y el último intento guardado de cada adaptador sin hacer una prueba de red al abrir la página.
+The five new endpoints were verified with TLS and the actual parser on December 2, 2026: they returned 30, 100, 20, 10, and 6 entries, respectively. These are variable windows, not guarantees of quantity or availability. **Sources and coverage** shows each adapter’s health and last recorded attempt without performing a network check when the page opens.
 
-Las fuentes pueden quedar inaccesibles, redirigir, cambiar su estructura o bloquear consultas. Se muestran y registran esos fallos; no se sustituyen por datos de demo. Una respuesta válida vacía se indica como cero registros y no acredita ausencia de amenazas. La primera consulta puede traer entradas antiguas: **nuevo** significa nuevo en esta base local. Las siguientes consultas retienen primera y última observación; no recuperan entradas que ya hayan desaparecido del feed. No hay un histórico completo, detección de activos locales ni garantía de cobertura de todos los incidentes.
+Sources may become inaccessible, redirect, change their structure, or block queries. Such failures are shown and logged; demo data is not used as a substitute. A valid empty response is reported as zero records and does not prove that no threats exist. The first query may return old entries: **new** means new to this local database. Subsequent queries retain the first and last observation times; they do not retrieve entries that have already disappeared from a feed. There is no complete history, local asset detection, or guarantee of coverage for every incident.
 
-El endpoint original de CERT-FR redirige actualmente a [cert.cyber.gouv.fr](https://cert.cyber.gouv.fr/), su dominio oficial. Este dominio está permitido explícitamente para ese adaptador y se conserva la URL efectiva en `evidence.retrieved_from`; no se siguen destinos arbitrarios.
+The original CERT-FR endpoint currently redirects to [cert.cyber.gouv.fr](https://cert.cyber.gouv.fr/), its official domain. This domain is explicitly allowed for that adapter, and the effective URL is preserved in `evidence.retrieved_from`; arbitrary destinations are not followed.
 
-Los enlaces de Ransomwhere se conservan cuando existe una referencia HTTP(S) de registro; en su ausencia se muestra la portada de la fuente, indicada como referencia general en la evidencia. No se fabrican páginas de víctimas. País, sector, actividad y fechas originales se conservan cuando la fuente los proporciona. No se consultan páginas privadas, credenciales ni contenido `.onion`. Una mención de víctima requiere corroboración y no confirma un compromiso. KEV señala explotación conocida; no demuestra que tus sistemas tengan el producto o sean vulnerables. Las severidades son categorías del adaptador, no una evaluación de impacto local.
+Ransomwhere links are retained when a record has an HTTP(S) reference; otherwise, the source homepage is shown and identified as a general reference in the evidence. No victim pages are fabricated. Country, sector, activity, and original dates are preserved when supplied by the source. Private pages, credentials, and `.onion` content are not queried. A victim mention requires corroboration and does not confirm a compromise. KEV indicates known exploitation; it does not prove that your systems have the product or are vulnerable. Severity values are adapter categories, not assessments of local impact.
 
-Los adaptadores usan endpoints HTTPS fijos, TLS verificado y el almacén de certificados del sistema cuando `truststore` está disponible. Conexión limitada a 5 s y cada lectura a 25 s; máximo 8 MiB descomprimidos por respuesta. Siguen como máximo dos redirecciones HTTPS al mismo origen o al dominio oficial de migración de CERT-FR y no consultan enlaces encontrados dentro del contenido. RSS/Atom rechaza DTD y declaraciones de entidades, incluido UTF-16. Se convierte el HTML de resúmenes a texto. El matching es local y no envía tus objetivos a las fuentes.
+Adapters use fixed HTTPS endpoints, verified TLS, and the system certificate store when `truststore` is available. Connection timeout is 5 seconds and each read is limited to 25 seconds; decompressed responses are limited to 8 MiB. They follow at most two HTTPS redirects to the same origin or CERT-FR’s official migration domain and do not query links found inside content. RSS/Atom parsing rejects DTDs and entity declarations, including UTF-16. HTML summaries are converted to text. Matching happens locally; your targets are not sent to sources.
 
-Las alertas guardadas se publican en el índice local de la suite al consultar, reevaluar y guardar revisiones, incluso si el Hub está cerrado. La indexación recorre lotes pequeños y conserva las fechas y decisiones; un fallo del índice se muestra como advertencia y no revierte la recogida correcta. Los filtros de Novedades definen exactamente el conjunto enviado al expediente. `HUNTER_SUITE_DIR` permite cambiar el directorio compartido (`HunterSuite/data` junto a las instalaciones por defecto). La demo mantiene su marca ficticia también en el índice y el expediente.
+Saved alerts are published to the suite’s local index when querying, reevaluating, and saving reviews, even if the Hub is closed. Indexing uses small batches and preserves dates and decisions; an index failure is shown as a warning and does not undo successful collection. The Updates filters define exactly which set is sent to a case. `HUNTER_SUITE_DIR` can change the shared directory (by default, `HunterSuite/data` alongside the installations). The demo retains its fictional marker in the index and case.
 
-## Estructura
+## Structure
 
-- `app.py`: interfaz Streamlit ES/EN.
-- `collector.py`: entrada CLI.
-- `watchhunter/core.py`: reglas, matching, SQLite y exportación.
-- `watchhunter/sources.py`: adaptadores públicos y parsers acotados.
-- `watchhunter/collector.py`: consulta explícita, aislamiento de errores y demo.
-- `watchhunter/scheduler.py`: proceso independiente, concesión SQLite y control API/CLI.
-- `watchhunter/integration.py`: publicación paginada de alertas en el índice compartido.
-- `examples/demo-feed.xml`: fixture ficticia offline.
-- `tests/`: pruebas unittest y Streamlit AppTest.
+- `app.py`: Streamlit interface in Spanish/English.
+- `collector.py`: CLI entry point.
+- `watchhunter/core.py`: rules, matching, SQLite, and export.
+- `watchhunter/sources.py`: public-source adapters and bounded parsers.
+- `watchhunter/collector.py`: explicit queries, error isolation, and demo.
+- `watchhunter/scheduler.py`: independent process, SQLite lease, and API/CLI control.
+- `watchhunter/integration.py`: paginated publication of alerts to the shared index.
+- `examples/demo-feed.xml`: fictional offline fixture.
+- `tests/`: unittest and Streamlit AppTest tests.
 
-`hunter_common.py`, los requisitos y el arranque forman parte del contrato compartido de la suite y viajan con esta instalación. Esta aplicación funciona por sí sola; los enlaces de la barra lateral abren las demás aplicaciones si ya están iniciadas.
+`hunter_common.py`, the requirements, and the launcher are part of the suite’s shared contract and ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
+
+
