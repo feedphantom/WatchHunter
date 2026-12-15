@@ -4,6 +4,8 @@
 
 Local MVP of the Hunter suite for monitoring mentions in public sources, reviewing them, and exporting them to CaseHunter. APTHunter serves as an ATT&CK catalog and InfoHunter as an on-demand OSINT lookup; WatchHunter keeps the monitoring history and observation dates.
 
+![WatchHunter overview with the offline demo loaded](assets/watchhunter-overview.png)
+
 ## Part of the Hunter suite
 
 WatchHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
