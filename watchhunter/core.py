@@ -9,6 +9,7 @@ import re
 import sqlite3
 import unicodedata
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,9 @@ from hunter_common import make_bundle, utc_now
 
 STATUSES = ("pending", "reviewed", "dismissed")
 SEVERITIES = ("info", "low", "medium", "high", "critical")
+PRIORITIES = ("low", "medium", "high")
+PRIORITY_POINTS = {"high": 40, "medium": 25, "low": 10}
+FIELD_POINTS = {"title": 25, "summary": 15, "source_url": 10}
 
 
 def default_db_path() -> Path:
@@ -69,6 +73,54 @@ def event_key(event: dict[str, Any]) -> str:
     return hashlib.sha256((str(event["source"]) + "\0" + str(stable)).encode("utf-8")).hexdigest()
 
 
+def _parse_time(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def score_alert(alert: dict[str, Any], corroborating_sources: int = 1, now: datetime | None = None) -> dict[str, int]:
+    """Transparent 0-100 relevance score; a ranking aid, not a severity verdict."""
+    priority = PRIORITY_POINTS.get(str(alert.get("rule_priority") or "medium"), PRIORITY_POINTS["medium"])
+    field = max((FIELD_POINTS.get(match.get("field", ""), 0) for match in alert.get("matches", [])), default=0)
+    moment = _parse_time(alert.get("event_at")) or _parse_time(alert.get("last_seen"))
+    recency = 0
+    if moment is not None:
+        age_days = ((now or datetime.now(timezone.utc)) - moment).total_seconds() / 86400
+        recency = 20 if age_days <= 1 else 15 if age_days <= 7 else 10 if age_days <= 30 else 5 if age_days <= 90 else 0
+    corroboration = min(15, max(0, int(corroborating_sources) - 1) * 5)
+    parts = {"priority": priority, "field": field, "recency": recency, "corroboration": corroboration}
+    return parts | {"total": min(100, sum(parts.values()))}
+
+
+def _group_key(alert: dict[str, Any]) -> tuple[Any, str]:
+    title = " ".join(normalize(str(alert.get("title", ""))).split())
+    return alert.get("rule_id"), title
+
+
+def group_alerts(alerts: list[dict], now: datetime | None = None) -> list[dict]:
+    """Group the same story for one target across sources; score uses corroboration."""
+    groups: dict[tuple[Any, str], list[dict]] = {}
+    for alert in alerts:
+        groups.setdefault(_group_key(alert), []).append(alert)
+    result = []
+    for members in groups.values():
+        sources = sorted({member["source"] for member in members})
+        for member in members:
+            member["score"] = score_alert(member, len(sources), now)
+            member["corroborating_sources"] = sources
+        representative = max(members, key=lambda m: (m["score"]["total"], str(m.get("last_seen", ""))))
+        result.append({"alert": representative, "alerts": members, "sources": sources,
+                       "score": representative["score"], "rule_name": representative["rule_name"],
+                       "rule_priority": representative.get("rule_priority", "medium"),
+                       "title": representative["title"]})
+    return sorted(result, key=lambda g: (g["score"]["total"], str(g["alert"].get("last_seen", ""))), reverse=True)
+
+
 class Store:
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path) if path else default_db_path()
@@ -79,6 +131,7 @@ class Store:
                 CREATE TABLE IF NOT EXISTS rules (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
                     terms_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+                    priority TEXT NOT NULL DEFAULT 'medium' CHECK(priority IN ('low','medium','high')),
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS events (
@@ -103,6 +156,10 @@ class Store:
                 CREATE INDEX IF NOT EXISTS alerts_status_idx ON alerts(status);
                 CREATE INDEX IF NOT EXISTS events_source_idx ON events(source);
             """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(rules)")}
+            if "priority" not in columns:  # databases created before watchlist priorities
+                db.execute("ALTER TABLE rules ADD COLUMN priority TEXT NOT NULL DEFAULT 'medium' "
+                           "CHECK(priority IN ('low','medium','high'))")
 
     @contextmanager
     def connect(self):
@@ -118,18 +175,27 @@ class Store:
         finally:
             db.close()
 
-    def add_rule(self, name: str, terms: list[str] | str) -> int:
+    def add_rule(self, name: str, terms: list[str] | str, priority: str = "medium") -> int:
         name = name.strip()
         if not name or len(name) > 100:
             raise ValueError("Nombre requerido, máximo 100 caracteres / Name required, maximum 100 characters.")
+        if priority not in PRIORITIES:
+            raise ValueError("Prioridad no válida / Invalid priority.")
         cleaned = clean_terms(terms)
         with self.connect() as db:
-            return int(db.execute("INSERT INTO rules(name,terms_json,created_at) VALUES(?,?,?)", (name, json.dumps(cleaned), utc_now())).lastrowid)
+            return int(db.execute("INSERT INTO rules(name,terms_json,priority,created_at) VALUES(?,?,?,?)",
+                                  (name, json.dumps(cleaned), priority, utc_now())).lastrowid)
 
     def rules(self, enabled_only=False) -> list[dict]:
         with self.connect() as db:
             rows = db.execute("SELECT * FROM rules" + (" WHERE enabled=1" if enabled_only else "") + " ORDER BY name").fetchall()
         return [dict(row) | {"terms": json.loads(row["terms_json"])} for row in rows]
+
+    def set_rule_priority(self, rule_id: int, priority: str):
+        if priority not in PRIORITIES:
+            raise ValueError("Prioridad no válida / Invalid priority.")
+        with self.connect() as db:
+            db.execute("UPDATE rules SET priority=? WHERE id=?", (priority, rule_id))
 
     def set_rule_enabled(self, rule_id: int, enabled: bool):
         with self.connect() as db:
@@ -216,7 +282,7 @@ class Store:
             where.append("a.id>?")
             values.append(int(after_alert_id))
         query = """SELECT a.id AS alert_id,a.rule_id,a.status,a.matched_json,a.first_seen AS alert_first_seen,
-                   a.last_seen AS alert_last_seen,r.name AS rule_name,e.* FROM alerts a
+                   a.last_seen AS alert_last_seen,r.name AS rule_name,r.priority AS rule_priority,e.* FROM alerts a
                    JOIN events e ON e.id=a.event_id JOIN rules r ON r.id=a.rule_id"""
         if where:
             query += " WHERE " + " AND ".join(where)
@@ -224,7 +290,11 @@ class Store:
         values.append(min(int(limit), 20000))
         with self.connect() as db:
             rows = db.execute(query, values).fetchall()
-        return [dict(row) | {"matches": json.loads(row["matched_json"]), "evidence": json.loads(row["evidence_json"])} for row in rows]
+        result = [dict(row) | {"matches": json.loads(row["matched_json"]), "evidence": json.loads(row["evidence_json"])} for row in rows]
+        group_alerts(result)  # annotates score/corroborating_sources on each alert
+        if after_alert_id is None:
+            result.sort(key=lambda row: (row["score"]["total"], str(row["last_seen"])), reverse=True)
+        return result
 
     def set_status(self, alert_id: int, status: str):
         if status not in STATUSES:
@@ -251,7 +321,11 @@ def export_alerts(alerts: list[dict]) -> dict:
             "title": alert["title"], "summary": alert["summary"], "source": alert["source"],
             "source_url": alert["source_url"], "observed_at": alert["last_seen"], "event_at": alert["event_at"] or "",
             "entity_values": terms, "severity": alert["severity"], "kind": alert["kind"],
-            "evidence": alert["evidence"] | {"watch_rule": alert["rule_name"], "matches": alert["matches"],
+            "evidence": alert["evidence"] | {"watch_rule": alert["rule_name"],
+                "watch_priority": alert.get("rule_priority", "medium"),
+                "relevance_score": alert.get("score", score_alert(alert))["total"],
+                "corroborating_sources": alert.get("corroborating_sources", [alert["source"]]),
+                "matches": alert["matches"],
                 "status": alert["status"], "first_seen": alert["first_seen"], "last_seen": alert["last_seen"],
                 "demo": bool(alert["is_demo"]), "collection_scope": "Public feed snapshot; not a complete historical archive"},
         })

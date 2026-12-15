@@ -11,7 +11,7 @@ import streamlit as st
 from hunter_common import load_bundle, safe_web_url, setup_page, t
 from hunter_bridge import index_bundle, render_case_handoff
 from watchhunter.collector import collect, ensure_demo_rule
-from watchhunter.core import STATUSES, Store, export_alerts
+from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, group_alerts
 from watchhunter.sources import SOURCE_BY_ID, SOURCES
 from watchhunter import scheduler
 from watchhunter.integration import index_saved_alerts
@@ -19,6 +19,10 @@ from watchhunter.integration import index_saved_alerts
 
 def source_name(value):
     return t("DEMO ficticia", "Fictional DEMO") if value == "demo" else SOURCE_BY_ID[value].name if value in SOURCE_BY_ID else value
+
+
+def priority_name(value):
+    return {"high": t("Alta", "High"), "medium": t("Media", "Medium"), "low": t("Baja", "Low")}.get(value, value)
 
 
 def status_name(value):
@@ -140,10 +144,11 @@ def targets(store):
     with st.form("add_rule", clear_on_submit=True):
         name = st.text_input(t("Nombre del objetivo", "Target name"), max_chars=100, placeholder="Acme")
         terms = st.text_area(t("Términos y alias · uno por línea", "Terms and aliases · one per line"), height=130, placeholder="Acme\nexample.com\nAcme Gateway")
+        priority = st.selectbox(t("Prioridad", "Priority"), list(PRIORITIES), index=1, format_func=priority_name)
         st.caption(t("De 1 a 30 términos, 2–160 caracteres. Evita alias demasiado genéricos. No se interpretan expresiones regulares.", "1–30 terms, 2–160 characters. Avoid overly broad aliases. Regular expressions are not interpreted."))
         if st.form_submit_button(t("Crear objetivo", "Create target"), type="primary"):
             try:
-                store.add_rule(name, terms)
+                store.add_rule(name, terms, priority)
                 st.session_state["watch_message"] = t("Objetivo creado. Ya puedes consultar o reevaluar los eventos guardados.", "Target created. You can now poll sources or rematch stored events.")
                 st.rerun()
             except (ValueError, sqlite3.IntegrityError) as error:
@@ -161,7 +166,13 @@ def targets(store):
     for rule in rules:
         with st.expander(("🟢 " if rule["enabled"] else "⚪ ") + rule["name"], expanded=True):
             st.write(" · ".join(rule["terms"]))
-            st.caption(t("Creado: ", "Created: ") + rule["created_at"])
+            st.caption(t("Prioridad: ", "Priority: ") + priority_name(rule.get("priority", "medium")) + " · " + t("Creado: ", "Created: ") + rule["created_at"])
+            priority_columns = st.columns([2, 1])
+            new_priority = priority_columns[0].selectbox(t("Cambiar prioridad", "Change priority"), list(PRIORITIES),
+                index=PRIORITIES.index(rule.get("priority", "medium")), format_func=priority_name, key=f"priority-{rule['id']}")
+            if priority_columns[1].button(t("Guardar prioridad", "Save priority"), key=f"save-priority-{rule['id']}", disabled=new_priority == rule.get("priority", "medium")):
+                store.set_rule_priority(rule["id"], new_priority)
+                st.rerun()
             columns = st.columns([1, 2, 1])
             with columns[0]:
                 if st.button(t("Desactivar", "Deactivate") if rule["enabled"] else t("Activar", "Activate"), key=f"enable-{rule['id']}"):
@@ -190,14 +201,20 @@ def news(store):
     rows = store.alerts(source, status, rule, None if demo == "all" else demo == "demo")
     if query:
         rows = [row for row in rows if query.casefold() in (row["title"] + " " + row["summary"]).casefold()]
-    st.caption(str(len(rows)) + t(" coincidencias visibles · máximo 2000, ordenadas por última observación. La exportación usa estos filtros.", " visible matches · maximum 2000, sorted by latest observation. Export uses these filters."))
+    groups = group_alerts(rows)
+    st.caption(str(len(rows)) + t(" coincidencias visibles en ", " visible matches in ") + str(len(groups)) +
+               t(" historias agrupadas · máximo 2000, ordenadas por puntuación de relevancia (prioridad, campo, recencia y corroboración entre fuentes). La exportación usa estos filtros.",
+                 " grouped stories · maximum 2000, sorted by relevance score (priority, match field, recency and cross-source corroboration). Export uses these filters."))
     if not rows:
         st.info(t("No hay coincidencias para estos filtros. Si cargaste la demo, selecciona «Solo demo ficticia».", "No matches for these filters. If you loaded the demo, select ‘Fictional demo only’."))
         return
-    st.dataframe([{t("ID", "ID"): row["alert_id"], t("Objetivo", "Target"): row["rule_name"],
-        t("Título", "Title"): row["title"], t("Fuente", "Source"): source_name(row["source"]),
-        t("Estado", "Status"): status_name(row["status"]), t("Primera observación", "First seen"): row["first_seen"],
-        t("Última observación", "Last seen"): row["last_seen"]} for row in rows], hide_index=True, width="stretch")
+    st.dataframe([{t("Puntuación", "Score"): group["score"]["total"], t("Prioridad", "Priority"): priority_name(group["rule_priority"]),
+        t("Objetivo", "Target"): group["rule_name"], t("Título", "Title"): group["title"],
+        t("Fuentes", "Sources"): ", ".join(source_name(source) for source in group["sources"]),
+        t("Estado", "Status"): status_name(group["alert"]["status"]),
+        t("Última observación", "Last seen"): group["alert"]["last_seen"]} for group in groups], hide_index=True, width="stretch")
+    st.caption(t("La puntuación (0–100) ordena la revisión; no es una severidad ni confirma un incidente. El detalle y la exportación conservan cada alerta por fuente.",
+                 "The score (0–100) orders review; it is not a severity and does not confirm an incident. Detail and export keep every per-source alert."))
     try:
         bundle = export_alerts(rows)
         payload = json.dumps(bundle, ensure_ascii=False, indent=2)
@@ -225,6 +242,8 @@ def news(store):
     if url:
         st.link_button(t("Abrir referencia pública", "Open public reference"), url)
     st.caption(t("Fecha publicada: ", "Published: ") + (row["event_at"] or t("No disponible", "Not available")) + " · " + t("Tipo: ", "Kind: ") + row["kind"])
+    st.caption(t("Puntuación de relevancia: ", "Relevance score: ") + str(row["score"]["total"]) + "/100 · " +
+               t("fuentes que corroboran: ", "corroborating sources: ") + ", ".join(source_name(s) for s in row["corroborating_sources"]))
     st.write(t("Motivo de coincidencia", "Match explanation"))
     st.dataframe(row["matches"], hide_index=True, width="stretch")
     new_status = st.selectbox(t("Estado de revisión", "Review status"), list(STATUSES), index=STATUSES.index(row["status"]), format_func=status_name, key=f"review-{selected}-{row['status']}")
