@@ -1,6 +1,20 @@
 # WatchHunter
 
+[![Tests](https://github.com/feedphantom/WatchHunter/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/feedphantom/WatchHunter/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Local MVP of the Hunter suite for monitoring mentions in public sources, reviewing them, and exporting them to CaseHunter. APTHunter serves as an ATT&CK catalog and InfoHunter as an on-demand OSINT lookup; WatchHunter keeps the monitoring history and observation dates.
+
+## Part of the Hunter suite
+
+WatchHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
+
+- [APTHunter](https://github.com/feedphantom/APTHunter) — MITRE ATT&CK group and technique context
+- [InfoHunter](https://github.com/feedphantom/InfoHunter) — on-demand OSINT for domains, emails and usernames
+- [DetectionHunter](https://github.com/feedphantom/DetectionHunter) — Windows/Sysmon log review and indicator matching
+- [CaseHunter](https://github.com/feedphantom/CaseHunter) — local investigation cases and evidence
+- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
+
+See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all six tools.
 
 ## Getting started
 
@@ -113,4 +127,6 @@ Saved alerts are published to the suite’s local index when querying, reevaluat
 
 `hunter_common.py`, the requirements, and the launcher are part of the suite’s shared contract and ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
 
+## License
 
+MIT License. See [LICENSE](LICENSE).
