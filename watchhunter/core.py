@@ -163,6 +163,20 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS alerts_status_idx ON alerts(status);
                 CREATE INDEX IF NOT EXISTS events_source_idx ON events(source);
+                CREATE TABLE IF NOT EXISTS notification_settings (
+                    id INTEGER PRIMARY KEY CHECK(id=1),
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    min_score INTEGER NOT NULL DEFAULT 70 CHECK(min_score BETWEEN 0 AND 100),
+                    min_priority TEXT NOT NULL DEFAULT 'high' CHECK(min_priority IN ('low','medium','high')),
+                    language TEXT NOT NULL DEFAULT 'es' CHECK(language IN ('es','en'))
+                );
+                CREATE TABLE IF NOT EXISTS notification_log (
+                    dedup_key TEXT PRIMARY KEY,
+                    alert_id INTEGER NOT NULL,
+                    rule_id INTEGER NOT NULL,
+                    score INTEGER NOT NULL,
+                    notified_at TEXT NOT NULL
+                );
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(rules)")}
             if "priority" not in columns:  # databases created before watchlist priorities
@@ -337,6 +351,12 @@ class Store:
         if after_alert_id is None:
             result.sort(key=lambda row: (row["score"]["total"], str(row["last_seen"])), reverse=True)
         return result
+
+    def max_alert_id(self) -> int:
+        """Highest alert id so far (0 when none); lets a collection run tell
+        exactly which alerts it created, for local notifications."""
+        with self.connect() as db:
+            return int(db.execute("SELECT COALESCE(MAX(id),0) FROM alerts").fetchone()[0])
 
     def set_status(self, alert_id: int, status: str):
         if status not in STATUSES:
