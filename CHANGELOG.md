@@ -8,6 +8,8 @@ been published yet.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
 ### Added
 
 - Opt-in local desktop notifications for newly collected alerts meeting
