@@ -24,6 +24,11 @@ from hunter_common import utc_now
 from .core import Store, default_db_path
 from .collector import collect, ensure_demo_rule
 from .sources import SOURCE_BY_ID
+from .user_feeds import feed_source_id, is_user_feed_source
+
+
+def _known_source(value) -> bool:
+    return isinstance(value, str) and (value in SOURCE_BY_ID or is_user_feed_source(value))
 
 LEASE_SECONDS = 30
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,7 +97,7 @@ def _payload(raw: str) -> dict:
     if type(value.get("interval")) is not int or not 60 <= value["interval"] <= 604800:
         raise ValueError("Invalid persisted interval")
     sources = value.get("sources")
-    if not isinstance(sources, list) or not all(isinstance(s, str) and s in SOURCE_BY_ID for s in sources):
+    if not isinstance(sources, list) or len(sources) > 40 or not all(_known_source(s) for s in sources):
         raise ValueError("Invalid persisted sources")
     if type(value.get("pid")) is not int or value["pid"] < 0 or type(value.get("attempts")) is not int or value["attempts"] < 0:
         raise ValueError("Invalid persisted process counters")
@@ -111,7 +116,7 @@ def _payload(raw: str) -> dict:
         if any(type(result.get(key)) is not int or result[key] < 0 for key in ("events_seen", "events_new", "alerts_new")):
             raise ValueError("Invalid persisted result counters")
         for item in result["results"]:
-            if not isinstance(item, dict) or not isinstance(item.get("source"), str) or item["source"] not in {*SOURCE_BY_ID, "demo"} or not isinstance(item.get("status"), str) or item["status"] not in {"ok", "error"} or type(item.get("records")) is not int:
+            if not isinstance(item, dict) or not isinstance(item.get("source"), str) or item["source"] != "demo" and not _known_source(item["source"]) or not isinstance(item.get("status"), str) or item["status"] not in {"ok", "error"} or type(item.get("records")) is not int:
                 raise ValueError("Invalid persisted source result")
             if item["status"] == "error" and not isinstance(item.get("error"), str):
                 raise ValueError("Invalid persisted source error")
@@ -164,7 +169,7 @@ def start(interval: int, sources: list[str], demo=False) -> dict:
     """Launch one local detached worker, or return the existing healthy lease."""
     if type(interval) is not int or not 60 <= interval <= 604800:
         raise ValueError("Interval must be 60–604800 seconds")
-    if not isinstance(sources, list) or not all(isinstance(s, str) and s in SOURCE_BY_ID for s in sources) or (not demo and not sources):
+    if not isinstance(sources, list) or len(sources) > 40 or not all(_known_source(s) for s in sources) or (not demo and not sources):
         raise ValueError("Select one or more known sources")
     sources = list(dict.fromkeys(sources))
     token = secrets.token_hex(32)
@@ -309,14 +314,18 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Explicit WatchHunter detached scheduler; outputs JSON")
     parser.add_argument("action", choices=("status", "start", "stop", "worker"))
     parser.add_argument("--interval", type=int, default=1800)
-    parser.add_argument("--sources", nargs="+", choices=list(SOURCE_BY_ID), default=list(SOURCE_BY_ID))
+    parser.add_argument("--sources", nargs="+", default=list(SOURCE_BY_ID), help="Fixed source IDs and/or user_feed:<id>")
+    parser.add_argument("--user-feeds", action="store_true", help="Also schedule enabled analyst-defined feeds")
     parser.add_argument("--demo", action="store_true", help="Fictional offline collection")
     parser.add_argument("--token", default="", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.action == "worker":
         return _worker(args.token)
     try:
-        result = start(args.interval, args.sources, args.demo) if args.action == "start" else stop() if args.action == "stop" else status()
+        sources = list(args.sources)
+        if args.action == "start" and args.user_feeds and not args.demo:
+            sources += [feed_source_id(feed["id"]) for feed in Store().feeds(enabled_only=True)]
+        result = start(args.interval, sources, args.demo) if args.action == "start" else stop() if args.action == "stop" else status()
         print(json.dumps(result, ensure_ascii=False))
         return 1 if result["state"] in {"error", "failed"} else 0
     except (ValueError, sqlite3.Error, OSError) as error:

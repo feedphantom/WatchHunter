@@ -11,14 +11,27 @@ import streamlit as st
 from hunter_common import load_bundle, safe_web_url, setup_page, t
 from hunter_bridge import index_bundle, render_case_handoff
 from watchhunter.collector import collect, ensure_demo_rule
-from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, group_alerts
+from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, export_indicators, group_alerts
+from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
 from watchhunter.sources import SOURCE_BY_ID, SOURCES
 from watchhunter import scheduler
 from watchhunter.integration import index_saved_alerts
 
 
-def source_name(value):
-    return t("DEMO ficticia", "Fictional DEMO") if value == "demo" else SOURCE_BY_ID[value].name if value in SOURCE_BY_ID else value
+def source_name(value, feed_names=None):
+    if value == "demo":
+        return t("DEMO ficticia", "Fictional DEMO")
+    if value in SOURCE_BY_ID:
+        return SOURCE_BY_ID[value].name
+    if feed_names and value in feed_names:
+        return feed_names[value]
+    if is_user_feed_source(value):
+        return t("Feed propio #", "Custom feed #") + value.split(":", 1)[1]
+    return value
+
+
+def feed_names(store):
+    return {feed_source_id(feed["id"]): feed["name"] for feed in store.feeds()}
 
 
 def priority_name(value):
@@ -56,7 +69,7 @@ def show_result(result):
             st.info(source_name(row["source"]) + t(": respuesta válida sin registros. No acredita ausencia de amenazas.", ": valid response with no records. This does not establish an absence of threats."))
 
 
-def schedule_controls(selected):
+def schedule_controls(selected, names=None):
     st.markdown("#### " + t("Vigilancia en segundo plano", "Background monitoring"))
     current = scheduler.status()
     st.write(t("Estado", "Status") + ": **" + current["state"] + "** · PID: " + str(current.get("pid") or "—"))
@@ -84,7 +97,7 @@ def schedule_controls(selected):
     if actions[2].button(t("Actualizar estado", "Refresh status"), width="stretch"):
         st.rerun()
     if current.get("active"):
-        st.caption(t("Fuentes activas: ", "Active sources: ") + (t("DEMO ficticia", "Fictional DEMO") if current.get("demo") else ", ".join(source_name(s) for s in current.get("sources", []))))
+        st.caption(t("Fuentes activas: ", "Active sources: ") + (t("DEMO ficticia", "Fictional DEMO") if current.get("demo") else ", ".join(source_name(s, names) for s in current.get("sources", []))))
     if current.get("last_result"):
         with st.expander(t("Resultado de la última ejecución programada", "Last scheduled run result")):
             show_result(current["last_result"])
@@ -102,7 +115,10 @@ def overview(store):
     left, right = st.columns([1.5, 1])
     with left:
         st.markdown("#### " + t("Consultar fuentes públicas", "Poll public sources"))
-        selected = st.multiselect(t("Fuentes a consultar", "Sources to poll"), list(SOURCE_BY_ID), default=list(SOURCE_BY_ID), format_func=source_name)
+        names = feed_names(store)
+        enabled_feeds = [feed_source_id(feed["id"]) for feed in store.feeds(enabled_only=True)]
+        options = [*SOURCE_BY_ID, *enabled_feeds]
+        selected = st.multiselect(t("Fuentes a consultar", "Sources to poll"), options, default=options, format_func=lambda value: source_name(value, names))
         st.caption(t("La consulta manual usa el botón. Para sondeo continuo, inicia la vigilancia más abajo.", "Use the button for a manual poll. Start monitoring below for continuous polling."))
         if st.button(t("Consultar ahora", "Poll now"), type="primary", disabled=not selected, width="stretch"):
             with st.spinner(t("Consultando fuentes…", "Polling sources…")):
@@ -120,7 +136,7 @@ def overview(store):
             st.session_state["watch_last_result"] = collect(store, demo=True)
             st.rerun()
     st.divider()
-    schedule_controls(selected)
+    schedule_controls(selected, names)
     st.divider()
     st.markdown("#### " + t("Último estado de las fuentes", "Latest source status"))
     last = {}
@@ -135,6 +151,14 @@ def overview(store):
             st.error(source.name + " · " + result["at"] + " · " + result["error"])
         else:
             st.write(f"✅ {source.name} · {result['records']} " + t("registros", "records") + " · " + result["at"])
+    for feed in store.feeds():
+        result = last.get(feed_source_id(feed["id"]))
+        if not result:
+            st.info(feed["name"] + t(" · Feed propio sin consultar", " · Custom feed never polled"))
+        elif result["status"] == "error":
+            st.error(feed["name"] + " · " + result["at"] + " · " + result["error"])
+        else:
+            st.write(f"✅ {feed['name']} · {result['records']} " + t("registros", "records") + " · " + result["at"])
     st.info(t("Se consultan instantáneas públicas, no un histórico completo. La primera consulta puede traer avisos antiguos; «nuevo» significa nuevo en tu base local.", "Public snapshots are collected, not a complete historical archive. The first poll can return old notices; ‘new’ means new to your local database."))
 
 
@@ -192,7 +216,8 @@ def targets(store):
 def news(store):
     st.subheader(t("Novedades y revisión", "Updates and review"))
     filters = st.columns(4)
-    source = filters[0].selectbox(t("Fuente", "Source"), [None, *SOURCE_BY_ID, "demo"], format_func=lambda value: t("Todas", "All") if value is None else source_name(value))
+    names = feed_names(store)
+    source = filters[0].selectbox(t("Fuente", "Source"), [None, *SOURCE_BY_ID, *names, "demo"], format_func=lambda value: t("Todas", "All") if value is None else source_name(value, names))
     status = filters[1].selectbox(t("Estado", "Status"), [None, *STATUSES], format_func=lambda value: t("Todos", "All") if value is None else status_name(value))
     rule_map = {rule["id"]: rule["name"] for rule in store.rules()}
     rule = filters[2].selectbox(t("Objetivo", "Target"), [None, *rule_map], format_func=lambda value: t("Todos", "All") if value is None else rule_map[value])
@@ -210,7 +235,7 @@ def news(store):
         return
     st.dataframe([{t("Puntuación", "Score"): group["score"]["total"], t("Prioridad", "Priority"): priority_name(group["rule_priority"]),
         t("Objetivo", "Target"): group["rule_name"], t("Título", "Title"): group["title"],
-        t("Fuentes", "Sources"): ", ".join(source_name(source) for source in group["sources"]),
+        t("Fuentes", "Sources"): ", ".join(source_name(source, names) for source in group["sources"]),
         t("Estado", "Status"): status_name(group["alert"]["status"]),
         t("Última observación", "Last seen"): group["alert"]["last_seen"]} for group in groups], hide_index=True, width="stretch")
     st.caption(t("La puntuación (0–100) ordena la revisión; no es una severidad ni confirma un incidente. El detalle y la exportación conservan cada alerta por fuente.",
@@ -221,6 +246,10 @@ def news(store):
         load_bundle(payload)
         st.download_button(t("Exportar coincidencias a CaseHunter (JSON)", "Export matches to CaseHunter (JSON)"), payload,
                            file_name="watchhunter-bundle.json", mime="application/json", width="stretch")
+        st.download_button(t("Descargar indicadores candidatos para DetectionHunter (TXT)", "Download candidate indicators for DetectionHunter (TXT)"),
+                           export_indicators(rows), file_name="watchhunter-indicators.txt", mime="text/plain", width="stretch")
+        st.caption(t("El bundle ya lleva CVE, productos e IoC extraídos como entidades tipadas para CaseHunter y DetectionHunter. Son candidatos sin validar: revísalos antes de usarlos.",
+                     "The bundle already carries extracted CVEs, products and IoCs as typed entities for CaseHunter and DetectionHunter. They are unvalidated candidates: review them before use."))
         try:
             index_bundle(bundle)
         except (ValueError, sqlite3.Error, OSError) as error:
@@ -243,9 +272,19 @@ def news(store):
         st.link_button(t("Abrir referencia pública", "Open public reference"), url)
     st.caption(t("Fecha publicada: ", "Published: ") + (row["event_at"] or t("No disponible", "Not available")) + " · " + t("Tipo: ", "Kind: ") + row["kind"])
     st.caption(t("Puntuación de relevancia: ", "Relevance score: ") + str(row["score"]["total"]) + "/100 · " +
-               t("fuentes que corroboran: ", "corroborating sources: ") + ", ".join(source_name(s) for s in row["corroborating_sources"]))
+               t("fuentes que corroboran: ", "corroborating sources: ") + ", ".join(source_name(s, names) for s in row["corroborating_sources"]))
     st.write(t("Motivo de coincidencia", "Match explanation"))
     st.dataframe(row["matches"], hide_index=True, width="stretch")
+    extracted = row.get("entities") or {}
+    entity_rows = [{t("Tipo", "Type"): item["type"], t("Valor", "Value"): item["value"], t("Campo", "Field"): item["field"]}
+                   for group in ("cves", "products", "indicators") for item in extracted.get(group, [])]
+    st.write(t("Entidades extraídas (CVE, productos afectados e IoC candidatos)", "Extracted entities (CVEs, affected products and candidate IoCs)"))
+    if entity_rows:
+        st.dataframe(entity_rows, hide_index=True, width="stretch")
+    else:
+        st.caption(t("Sin CVE, productos ni IoC detectados en el título o resumen.", "No CVEs, products or IoCs detected in the title or summary."))
+    st.caption(t("Extracción automática del texto del aviso; no valida que un indicador sea malicioso ni atribuye actividad.",
+                 "Automatic extraction from advisory text; it does not validate that an indicator is malicious or attribute activity."))
     new_status = st.selectbox(t("Estado de revisión", "Review status"), list(STATUSES), index=STATUSES.index(row["status"]), format_func=status_name, key=f"review-{selected}-{row['status']}")
     if st.button(t("Guardar revisión", "Save review"), type="primary"):
         store.set_status(selected, new_status)
@@ -298,6 +337,41 @@ def sources_page(store):
                 (st.error if result["status"] == "error" else st.caption)(t("Último intento: ", "Last attempt: ") + result["at"] + " · " + (result.get("error") or f"{result['records']} " + t("registros", "records")))
             else:
                 st.caption(t("Sin consultar · no se comprueba al abrir", "Never polled · not checked on startup"))
+    st.markdown("#### " + t("Feeds propios RSS/Atom", "Custom RSS/Atom feeds"))
+    st.write(t(f"Añade hasta {MAX_USER_FEEDS} feeds HTTPS de tu elección. Se consultan solo cuando los seleccionas en Resumen o los programas; máximo {MAX_FEED_ENTRIES} entradas y 2 MiB por feed, timeout 5/15 s y 2 redirecciones revalidadas. Se bloquean localhost y hosts que resuelvan a direcciones privadas o no públicas (SSRF). El contenido es no confiable y requiere corroboración.",
+               f"Add up to {MAX_USER_FEEDS} HTTPS feeds of your choice. They are polled only when selected in Overview or scheduled; at most {MAX_FEED_ENTRIES} entries and 2 MiB per feed, 5/15 s timeout and 2 revalidated redirects. Localhost and hosts resolving to private or non-public addresses are blocked (SSRF). Content is untrusted and requires corroboration."))
+    with st.form("add_feed", clear_on_submit=True):
+        feed_name = st.text_input(t("Nombre del feed", "Feed name"), max_chars=100, placeholder="Vendor advisories")
+        feed_url = st.text_input(t("URL HTTPS del feed RSS/Atom", "HTTPS RSS/Atom feed URL"), placeholder="https://example.org/advisories.xml")
+        if st.form_submit_button(t("Añadir feed", "Add feed"), type="primary"):
+            try:
+                store.add_feed(feed_name, feed_url)
+                st.session_state["watch_message"] = t("Feed guardado. Selecciónalo en Resumen para consultarlo.", "Feed saved. Select it in Overview to poll it.")
+                st.rerun()
+            except (ValueError, sqlite3.IntegrityError) as error:
+                st.error(t("No se pudo guardar el feed: ", "Could not save feed: ") + str(error))
+    feeds = store.feeds()
+    if not feeds:
+        st.info(t("Todavía no hay feeds propios.", "No custom feeds yet."))
+    for feed in feeds:
+        with st.container(border=True):
+            st.markdown("#### " + ("🟢 " if feed["enabled"] else "⚪ ") + feed["name"])
+            st.caption(feed["url"] + " · " + t("Creado: ", "Created: ") + feed["created_at"])
+            columns = st.columns([1, 2, 1])
+            with columns[0]:
+                if st.button(t("Desactivar", "Deactivate") if feed["enabled"] else t("Activar", "Activate"), key=f"feed-enable-{feed['id']}"):
+                    store.set_feed_enabled(feed["id"], not feed["enabled"])
+                    st.rerun()
+            with columns[1]:
+                confirmed = st.checkbox(t("Confirmo borrar la definición del feed", "Confirm deleting this feed definition"), key=f"feed-delete-confirm-{feed['id']}")
+            with columns[2]:
+                if st.button(t("Borrar", "Delete"), key=f"feed-delete-{feed['id']}", disabled=not confirmed):
+                    store.delete_feed(feed["id"])
+                    st.rerun()
+            result = last.get(feed_source_id(feed["id"]))
+            if result:
+                (st.error if result["status"] == "error" else st.caption)(t("Último intento: ", "Last attempt: ") + result["at"] + " · " + (result.get("error") or f"{result['records']} " + t("registros", "records")))
+            st.caption(t("Borrar o desactivar no elimina eventos ni alertas ya guardados.", "Deleting or deactivating does not remove stored events or alerts."))
     with st.expander(t("Interpretar las coincidencias", "Interpreting matches")):
         st.write(t("Las menciones de víctimas son afirmaciones de terceros sin verificar. KEV refleja explotación conocida y no detecta activos vulnerables en tu red. Las menciones necesitan validación antes de considerarlas un incidente propio.", "Victim mentions are unverified third-party claims. KEV reflects known exploitation and does not detect vulnerable assets in your network. Mentions need validation before treating them as your own incident."))
     st.markdown("#### " + t("Recogida programada", "Scheduled collection"))
@@ -307,7 +381,7 @@ def sources_page(store):
     st.code('.\\.venv\\Scripts\\python.exe .\\collector.py --once', language="powershell")
     st.caption(t("Base local: ", "Local database: ") + str(store.path))
     with st.expander(t("Límites de recogida", "Collection limits")):
-        st.write(t("Solo endpoints HTTPS fijos, TLS verificado, tiempo de conexión 5 s y lectura 25 s por operación, máximo 8 MiB por respuesta, RSS limitado a 1000 entradas y Ransomwhere a los primeros 100 registros. Máximo 2 redirecciones HTTPS a hosts oficiales permitidos; DTD/ENTITY rechazadas. Las fuentes pueden cambiar o quedar inaccesibles; se registra el error sin simular datos.", "Fixed HTTPS endpoints only, verified TLS, 5 s connection and 25 s read-operation timeout, 8 MiB response cap, RSS limited to 1000 entries and Ransomwhere to the first 100 returned records. At most 2 HTTPS redirects to allowlisted official hosts; DTD/ENTITY declarations rejected. Sources may change or become unavailable; failures are logged without simulated results."))
+        st.write(t("Solo endpoints HTTPS fijos, TLS verificado, tiempo de conexión 5 s y lectura 25 s por operación, máximo 8 MiB por respuesta, RSS limitado a 1000 entradas y Ransomwhere a los primeros 100 registros. Máximo 2 redirecciones HTTPS a hosts oficiales permitidos; DTD/ENTITY rechazadas. Los feeds propios tienen límites más estrictos (2 MiB, 200 entradas, solo HTTPS público, SSRF bloqueado). Las fuentes pueden cambiar o quedar inaccesibles; se registra el error sin simular datos.", "Fixed HTTPS endpoints only, verified TLS, 5 s connection and 25 s read-operation timeout, 8 MiB response cap, RSS limited to 1000 entries and Ransomwhere to the first 100 returned records. At most 2 HTTPS redirects to allowlisted official hosts; DTD/ENTITY declarations rejected. Custom feeds have stricter limits (2 MiB, 200 entries, public HTTPS only, SSRF blocked). Sources may change or become unavailable; failures are logged without simulated results."))
 
 
 def main():
