@@ -11,6 +11,7 @@ from pathlib import Path
 from hunter_common import utc_now
 from .core import Store
 from .sources import SOURCE_BY_ID, fetch_source, parse_rss
+from .user_feeds import feed_source_id, fetch_user_feed, is_user_feed_source
 from .integration import index_saved_alerts
 
 LOG = logging.getLogger("watchhunter")
@@ -31,9 +32,9 @@ def ensure_demo_rule(store: Store):
         store.add_rule("DEMO · Acme", ["Acme", "example.com"])
 
 
-def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetcher=fetch_source, cancelled=None) -> dict:
+def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetcher=fetch_source, cancelled=None, feed_fetcher=fetch_user_feed) -> dict:
     ids = list(SOURCE_BY_ID) if source_ids is None else list(dict.fromkeys(source_ids))
-    if not demo and (not ids or any(item not in SOURCE_BY_ID for item in ids)):
+    if not demo and (not ids or any(item not in SOURCE_BY_ID and not is_user_feed_source(item) for item in ids)):
         raise ValueError("Select one or more known sources")
     run_id = store.start_run("demo" if demo else "live")
     results, seen, new, alerts = [], 0, 0, 0
@@ -43,7 +44,15 @@ def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetch
             break
         started = time.monotonic()
         try:
-            events = demo_events() if demo else fetcher(SOURCE_BY_ID[source_id])
+            if demo:
+                events = demo_events()
+            elif is_user_feed_source(source_id):
+                feed = store.feed(int(source_id.split(":", 1)[1]))
+                if feed is None or not feed["enabled"]:
+                    raise ValueError("Custom feed no longer exists or is disabled")
+                events = feed_fetcher(feed)
+            else:
+                events = fetcher(SOURCE_BY_ID[source_id])
             events_new, alerts_new = store.ingest(events, is_demo=demo)
             seen += len(events)
             new += events_new
@@ -78,6 +87,7 @@ def main(argv=None) -> int:
     parser.add_argument("--db", type=Path, help="SQLite database path")
     parser.add_argument("--demo", action="store_true", help="Load fictional fixture and demo rule offline")
     parser.add_argument("--sources", nargs="+", choices=list(SOURCE_BY_ID), help="Subset of fixed sources")
+    parser.add_argument("--user-feeds", action="store_true", help="Also poll enabled analyst-defined RSS/Atom feeds")
     args = parser.parse_args(argv)
     if args.interval < 60:
         parser.error("--interval must be at least 60 seconds")
@@ -90,9 +100,12 @@ def main(argv=None) -> int:
     store = Store(args.db)
     if args.demo:
         ensure_demo_rule(store)
+    sources = list(args.sources) if args.sources else list(SOURCE_BY_ID)
+    if args.user_feeds and not args.demo:
+        sources += [feed_source_id(feed["id"]) for feed in store.feeds(enabled_only=True)]
     try:
         while True:
-            result = collect(store, args.sources, args.demo)
+            result = collect(store, sources, args.demo)
             print(json.dumps(result, ensure_ascii=False), flush=True)
             if not args.loop:
                 return 0 if result["ok"] else 1

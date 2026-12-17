@@ -101,8 +101,8 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
 
 
-def parse_rss(raw: bytes, source: str) -> list[dict]:
-    if len(raw) > MAX_BYTES:
+def parse_rss(raw: bytes, source: str, max_items: int = 1000, max_bytes: int = MAX_BYTES) -> list[dict]:
+    if len(raw) > max_bytes:
         raise ParseError("Feed exceeds response size limit")
     if re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", raw.replace(b"\x00", b""), re.I):
         raise ParseError("DTD and entity declarations are forbidden")
@@ -113,8 +113,8 @@ def parse_rss(raw: bytes, source: str) -> list[dict]:
     if _local(root.tag) not in ("rss", "feed", "rdf"):
         raise ParseError("Expected RSS or Atom feed")
     entries = [node for node in root.iter() if _local(node.tag) in ("item", "entry")]
-    if len(entries) > 1000:
-        entries = entries[:1000]
+    if len(entries) > max_items:
+        entries = entries[:max_items]
     events = []
     for node in entries:
         fields = {}
