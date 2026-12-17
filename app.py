@@ -15,6 +15,7 @@ from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, export_
 from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
 from watchhunter.sources import SOURCE_BY_ID, SOURCES
 from watchhunter import scheduler
+from watchhunter.notifications import NotificationSettings, load_settings, notification_support, save_settings, send_test_notification
 from watchhunter.integration import index_saved_alerts
 
 
@@ -60,6 +61,13 @@ def flash():
 def show_result(result):
     message = t("Consulta terminada", "Poll completed") + f": {result['events_seen']} " + t("registros", "records") + f", {result['events_new']} " + t("nuevos", "new") + f", {result['alerts_new']} " + t("alertas nuevas", "new alerts") + "."
     (st.success if result["ok"] else st.warning)(message)
+    notifications = result.get("notifications") or {}
+    if notifications.get("sent"):
+        st.info(t("Notificaciones locales enviadas: ", "Local notifications sent: ") + str(notifications["sent"]))
+    if notifications.get("failed"):
+        st.warning(t("Notificación local no entregada (la consulta no se ha visto afectada): ",
+                     "Local notification not delivered (collection was unaffected): ")
+                   + "; ".join(notifications.get("errors") or []))
     for row in result["results"]:
         if row.get("index_error"):
             st.warning(t("Índice compartido no actualizado: ", "Shared index was not updated: ") + row["index_error"])
@@ -104,6 +112,40 @@ def schedule_controls(selected, names=None):
     st.caption(t("El proceso continúa al cerrar esta pestaña o Streamlit. El intervalo empieza al terminar cada consulta. Para cambiar configuración, detén e inicia. Detener termina la fuente en curso; «stopping» puede durar hasta su timeout. Apagar o reiniciar el equipo detiene el proceso; vuelve a iniciarlo explícitamente.", "The worker continues after this tab or Streamlit closes. The interval starts after each poll completes. Stop and start to change settings. Stop lets the current source finish; ‘stopping’ may last until its timeout. Shutdown or reboot stops the worker; explicitly start it again."))
 
 
+def notification_controls(store):
+    st.markdown("#### " + t("Notificaciones locales", "Local notifications"))
+    st.caption(t("Desactivadas por defecto. Si las activas, este equipo mostrará un aviso de escritorio solo cuando una consulta cree una alerta nueva que cumpla la prioridad y la puntuación mínimas. Sin servicios externos, webhooks ni telemetría: el texto no sale del equipo. Cada historia agrupada (objetivo + título, entre fuentes) se avisa una sola vez; la demo ficticia y las alertas ya guardadas no se notifican. La entrega es de mejor esfuerzo: el sistema puede suprimirla (p. ej. modo no molestar) sin que WatchHunter lo detecte.",
+                 "Off by default. If you enable them, this computer shows a desktop notice only when a poll creates a new alert meeting the minimum priority and score. No external services, webhooks or telemetry: the text never leaves the computer. Each grouped story (target + title, across sources) is notified once; the fictional demo and already-stored alerts are not notified. Delivery is best-effort: the system may suppress it (e.g. do-not-disturb) without WatchHunter detecting that."))
+    current = load_settings(store)
+    supported, detail = notification_support()
+    if supported:
+        st.caption(t("Entrega local disponible en esta plataforma: ", "Local delivery available on this platform: ") + detail)
+    else:
+        st.warning(t("Entrega local no disponible en esta plataforma (", "Local delivery unavailable on this platform (") + detail +
+                   t("). Puedes guardar la preferencia; las consultas seguirán funcionando sin avisos.",
+                     "). You can still save the preference; polls keep working without notices."))
+    columns = st.columns(3)
+    enabled = columns[0].checkbox(t("Activar notificaciones locales", "Enable local notifications"), value=current.enabled)
+    min_score = columns[1].number_input(t("Puntuación mínima (0–100)", "Minimum score (0–100)"),
+                                        min_value=0, max_value=100, value=current.min_score, step=5)
+    min_priority = columns[2].selectbox(t("Prioridad mínima", "Minimum priority"), list(PRIORITIES),
+                                        index=PRIORITIES.index(current.min_priority), format_func=priority_name)
+    actions = st.columns(2)
+    if actions[0].button(t("Guardar notificaciones", "Save notifications"), width="stretch"):
+        save_settings(store, NotificationSettings(enabled=bool(enabled), min_score=int(min_score),
+                                                  min_priority=min_priority,
+                                                  language=st.session_state.get("ui_language", "es")))
+        st.session_state["watch_message"] = t("Preferencias de notificación guardadas en este equipo.",
+                                              "Notification preferences saved on this computer.")
+        st.rerun()
+    if actions[1].button(t("Enviar notificación de prueba", "Send test notification"), width="stretch"):
+        ok, reason = send_test_notification(st.session_state.get("ui_language", "es"))
+        if ok:
+            st.success(t("Notificación de prueba enviada a este equipo.", "Test notification sent to this computer."))
+        else:
+            st.warning(t("No se pudo entregar la notificación de prueba: ", "Test notification could not be delivered: ") + reason)
+
+
 def overview(store):
     st.subheader(t("Tu vigilancia, de un vistazo", "Your monitoring at a glance"))
     stats = store.stats()
@@ -137,6 +179,8 @@ def overview(store):
             st.rerun()
     st.divider()
     schedule_controls(selected, names)
+    st.divider()
+    notification_controls(store)
     st.divider()
     st.markdown("#### " + t("Último estado de las fuentes", "Latest source status"))
     last = {}

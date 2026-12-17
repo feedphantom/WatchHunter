@@ -10,6 +10,15 @@ been published yet.
 
 ### Added
 
+- Opt-in local desktop notifications for newly collected alerts meeting
+  configurable priority/score thresholds (off by default; defaults high +
+  70/100). Delivery uses only OS facilities (`notify-send`, `osascript`,
+  Windows toast via PowerShell) — no external service or telemetry — with
+  once-per-grouped-story deduplication, demo/backlog exclusion, an overflow
+  summary instead of a flood, and clean degradation on unsupported
+  platforms. Configurable from Overview (ES/EN) or the collector CLI, and
+  honoured by the background worker through the local database.
+
 - Versioned-release groundwork: `VERSION`, this changelog and
   `RELEASING.md`, so HunterSuite can pin known-good combinations of the
   suite once tags are published.

@@ -46,6 +46,43 @@ Under **Sources and coverage → Custom RSS/Atom feeds** you can add up to 20 an
 
 Custom-feed limits are stricter than the fixed adapters: HTTPS only on port 443, no credentials in the URL, 5 s connect / 15 s read timeout, 2 MiB maximum response, at most 200 entries per poll, and at most 2 redirects. SSRF defences: `localhost`, `.local`/`.internal`-style names, `.onion`, and IP literals that are not globally routable are rejected when saving; at fetch time the hostname is resolved and **every** resolved address must be globally routable, and each redirect hop is revalidated the same way, so private, loopback, link-local (including cloud metadata), reserved and multicast targets are blocked. Residual limit, stated plainly: the HTTP client resolves DNS again when connecting, so a hostile DNS server could in principle rebind between the check and the connection; no credentials or local data are sent, and feed content is treated as untrusted — mentions require corroboration, exactly like the fixed sources. The same DTD/ENTITY rejection and HTML-to-text rules apply.
 
+## Local notifications (opt-in)
+
+Under **Overview → Local notifications** you can opt in to a desktop notice on
+this computer when a poll — manual, CLI or the background worker — creates a
+**new** alert whose target priority and relevance score meet thresholds you
+choose (defaults when first enabled: priority **high**, score **70/100**).
+Notifications are **off by default** and the preference is stored in the local
+database, so the separate collector process honours it without the UI open.
+
+Local-first means exactly that: delivery uses only operating-system facilities
+(`notify-send` on Linux, `osascript` on macOS, the Windows toast API through
+PowerShell). There is no external service, webhook, account or telemetry, and
+alert text never leaves the machine. Untrusted advisory text is passed as
+arguments/environment, never interpolated into a shell command.
+
+Guardrails against noise: only alerts created by that collection run are
+considered (enabling notifications never replays the backlog, and re-matching
+stored events does not notify), fictional demo alerts are skipped, each
+grouped story (target + normalized title, across sources) is notified **once**
+even if later polls corroborate it, and more than five qualifying stories in
+one run fold into a single summary notice. The score includes cross-source
+corroboration from earlier polls, so a story can cross the threshold when a
+second source reports it.
+
+Delivery is best-effort and degrades cleanly: on an unsupported platform or
+without the helper, collection still succeeds and the run result records the
+failure. The operating system may also suppress a notice (do-not-disturb /
+focus assist, notification permissions; on Windows an unregistered app
+identity may not display on some versions) without WatchHunter being able to
+detect it. Use **Send test notification** to verify this computer before
+relying on it. CLI equivalents:
+
+```powershell
+.\.venv\Scripts\python.exe collector.py --notifications on --notify-min-score 70 --notify-min-priority high --notify-language en --notify-test
+.\.venv\Scripts\python.exe collector.py --notifications off --notify-test
+```
+
 ## Offline demo and tests
 
 **Load offline demo** adds the target `DEMO · Acme` and three explicitly fictional notices from `examples/demo-feed.xml`. Two match; loading it again does not duplicate events or alerts. The demo is kept separate by source, type, and evidence marker. Under Updates, choose **Fictional demo only** or **Include demo** to view it. It does not represent real incidents or vulnerabilities.
@@ -55,7 +92,7 @@ Custom-feed limits are stricter than the fixed adapters: HTTPS only on port 443,
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Tests use temporary databases and local fixtures. They cover match boundaries, domains and aliases, deduplication, dates, persisted statuses, transactions, XML/JSON errors, response size limits, TLS, fault isolation, exports, entity extraction (CVE/products/IoCs, defanged forms, false-positive guards), custom-feed SSRF validation (local/private hosts, DNS answers, redirects) and limits, and Streamlit startup/navigation without network access.
+Tests use temporary databases and local fixtures. They cover match boundaries, domains and aliases, deduplication, dates, persisted statuses, transactions, XML/JSON errors, response size limits, TLS, fault isolation, exports, entity extraction (CVE/products/IoCs, defanged forms, false-positive guards), custom-feed SSRF validation (local/private hosts, DNS answers, redirects) and limits, local-notification thresholds/deduplication/degradation (mocked delivery), and Streamlit startup/navigation without network access.
 
 ## Manual and scheduled collector
 
@@ -130,6 +167,7 @@ Saved alerts are published to the suite’s local index when querying, reevaluat
 - `watchhunter/entities.py`: CVE, affected-product and candidate-IoC extraction (no network).
 - `watchhunter/user_feeds.py`: analyst-defined RSS/Atom feeds, SSRF validation and bounded fetching.
 - `watchhunter/collector.py`: explicit queries, error isolation, and demo.
+- `watchhunter/notifications.py`: opt-in local desktop notifications, thresholds and deduplication.
 - `watchhunter/scheduler.py`: independent process, SQLite lease, and API/CLI control.
 - `watchhunter/integration.py`: paginated publication of alerts to the shared index.
 - `examples/demo-feed.xml`: fictional offline fixture.
