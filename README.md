@@ -175,6 +175,13 @@ Saved alerts are published to the suite’s local index when querying, reevaluat
 
 `hunter_common.py`, the requirements, and the launcher are part of the suite’s shared contract and ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, ground rules (local-first,
+no automatic attribution, synthetic data only, ES/EN strings) and the PR
+checklist. Security reports follow [SECURITY.md](SECURITY.md): private
+first, synthetic reproducers only.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

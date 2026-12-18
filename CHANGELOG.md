@@ -8,6 +8,11 @@ been published yet.
 
 ## [Unreleased]
 
+### Added
+
+- `CONTRIBUTING.md`, `SECURITY.md` (private reporting via GitHub's Security
+  tab, synthetic reproducers only) and issue/PR templates.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
