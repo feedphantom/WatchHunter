@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from hunter_bridge import index_bundle
+
 from .core import Store, export_alerts
 
 
