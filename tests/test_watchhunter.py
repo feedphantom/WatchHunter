@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from hunter_common import load_bundle
-from watchhunter.collector import collect, demo_events, ensure_demo_rule, main
+from watchhunter.collector import collect, demo_events, main
 from watchhunter.core import Store, clean_terms, event_key, export_alerts, match_terms
 from watchhunter.sources import MAX_BYTES, SOURCES, ParseError, fetch_source, parse_kev, parse_rss, parse_victims
 

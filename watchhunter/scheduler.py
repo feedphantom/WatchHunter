@@ -6,12 +6,10 @@ signals to a PID. A random lease token prevents stale workers writing new state.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import json
 import logging
 import math
 import os
-from pathlib import Path
 import re
 import secrets
 import sqlite3
@@ -19,10 +17,13 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 from hunter_common import utc_now
-from .core import Store, default_db_path
+
 from .collector import collect, ensure_demo_rule
+from .core import Store, default_db_path
 from .sources import SOURCE_BY_ID
 from .user_feeds import feed_source_id, is_user_feed_source
 

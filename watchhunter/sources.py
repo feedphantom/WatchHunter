@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
 import requests
+
 from hunter_common import safe_web_url
 
 MAX_BYTES = 8 * 1024 * 1024
@@ -93,8 +94,8 @@ def date_iso(value: Any) -> str | None:
         except (ValueError, TypeError, OverflowError):
             return None
     if result.tzinfo is None:
-        result = result.replace(tzinfo=timezone.utc)
-    return result.astimezone(timezone.utc).isoformat()
+        result = result.replace(tzinfo=UTC)
+    return result.astimezone(UTC).isoformat()
 
 
 def _local(tag: str) -> str:

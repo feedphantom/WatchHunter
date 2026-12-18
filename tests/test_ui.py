@@ -6,9 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
-from watchhunter.core import Store
-from watchhunter.collector import collect, ensure_demo_rule
+
 from hunter_bridge import pending_deliveries, upsert_cases
+from watchhunter.collector import collect, ensure_demo_rule
+from watchhunter.core import Store
 
 
 class UISmokeTests(unittest.TestCase):
