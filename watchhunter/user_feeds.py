@@ -14,7 +14,8 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import requests

@@ -1,8 +1,8 @@
 """Official fixed-source feed formats, hostile links, and failure isolation."""
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from watchhunter.collector import collect

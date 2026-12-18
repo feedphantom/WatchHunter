@@ -9,7 +9,7 @@ import re
 import sqlite3
 import unicodedata
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +83,7 @@ def _parse_time(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def score_alert(alert: dict[str, Any], corroborating_sources: int = 1, now: datetime | None = None) -> dict[str, int]:
@@ -93,7 +93,7 @@ def score_alert(alert: dict[str, Any], corroborating_sources: int = 1, now: date
     moment = _parse_time(alert.get("event_at")) or _parse_time(alert.get("last_seen"))
     recency = 0
     if moment is not None:
-        age_days = ((now or datetime.now(timezone.utc)) - moment).total_seconds() / 86400
+        age_days = ((now or datetime.now(UTC)) - moment).total_seconds() / 86400
         recency = 20 if age_days <= 1 else 15 if age_days <= 7 else 10 if age_days <= 30 else 5 if age_days <= 90 else 0
     corroboration = min(15, max(0, int(corroborating_sources) - 1) * 5)
     parts = {"priority": priority, "field": field, "recency": recency, "corroboration": corroboration}
@@ -375,7 +375,7 @@ class Store:
 def export_alerts(alerts: list[dict]) -> dict:
     """Bundle for CaseHunter; typed entities also feed DetectionHunter.
 
-    DetectionHunter reads bundle entities of type ip/domain/sha256/sha1/md5
+    DetectionHunter reads bundle entities of type ip/domain/hash_sha256/hash_sha1/hash_md5
     and candidate values in entity_values, so extracted IoCs travel in both
     places while CVE/product entities remain case context.
     """
@@ -387,8 +387,14 @@ def export_alerts(alerts: list[dict]) -> dict:
         extracted = alert.get("entities") or extract_entities(alert)
         for group in ("cves", "products", "indicators"):
             for item in extracted[group]:
-                entities.setdefault((item["type"], normalize(item["value"])), {
-                    "type": item["type"], "value": item["value"],
+                # Bundle entity types are the CaseHunter contract types:
+                # hashes travel as hash_sha256/hash_sha1/hash_md5, not the
+                # extractor's internal sha256/sha1/md5 labels (CaseHunter
+                # would reject the whole bundle otherwise).
+                entity_type = {"sha256": "hash_sha256", "sha1": "hash_sha1",
+                               "md5": "hash_md5"}.get(item["type"], item["type"])
+                entities.setdefault((entity_type, normalize(item["value"])), {
+                    "type": entity_type, "value": item["value"],
                     "label": "Extracted from WatchHunter alert (unvalidated): " + alert["title"][:160]})
         values = list(dict.fromkeys(terms + entity_values(extracted)))[:1000]
         findings.append({

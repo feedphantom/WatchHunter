@@ -1,0 +1,66 @@
+# WatchHunter is a local-first Streamlit application, not a library: this file
+# declares the direct dependencies, the optional extras and the quality
+# tooling (ruff + coverage). `requirements.txt` mirrors the core direct
+# dependencies for the suite installer and the launchers; it is NOT a
+# transitive freeze. Optional extras are mirrored in
+# `requirements-<extra>.txt` files when they exist.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "watchhunter"
+dynamic = ["version"]
+description = "Public-source monitoring and alerts (Hunter suite)"
+requires-python = ">=3.11"
+dependencies = [
+    "streamlit==1.68.0",
+    "pandas==2.3.3",
+    "requests==2.34.2",
+    "truststore==0.10.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff==0.17.8",
+    "coverage==7.18.0",
+]
+
+[tool.setuptools]
+py-modules = []
+
+[tool.setuptools.dynamic]
+version = {file = ["VERSION"]}
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+# F: pyflakes (unused imports, undefined names), I: import order,
+# UP: pyupgrade, B: bugbear. E501 is deliberately not selected yet: the
+# ES/EN UI strings are long single lines and reflowing them is a separate,
+# mechanical change. `ruff format` is configured below but not enforced
+# in CI yet for the same reason; new files should be formatted.
+select = ["F", "I", "UP", "B"]
+ignore = [
+    # Immutable value objects (reportlab HexColor) as parameter defaults.
+    "B008",
+    # `parsed.port` is read on purpose to validate the port without I/O.
+    "B018",
+]
+
+[tool.ruff.format]
+quote-style = "preserve"
+line-ending = "lf"
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*", "*/tests/*", "examples/*", "contract/*"]
+
+[tool.coverage.report]
+# Ratchet: set a few points below the measured baseline on 2026-12-18 so
+# the gate catches regressions without flaking across OS/Python matrix
+# cells. Raise it when coverage improves; do not lower it to go green.
+fail_under = 75
+show_missing = true
