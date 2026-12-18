@@ -1,8 +1,8 @@
 """Saved alerts reach suite search without changing review or query state."""
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from hunter_bridge import index_bundle, search_index

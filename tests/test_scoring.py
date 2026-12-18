@@ -1,12 +1,12 @@
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from watchhunter.core import Store, export_alerts, group_alerts, score_alert
 
-NOW = datetime(2026, 12, 15, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 15, tzinfo=UTC)
 
 
 def alert(**overrides):

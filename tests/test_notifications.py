@@ -8,19 +8,26 @@ import os
 import subprocess
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
-from watchhunter.collector import collect, main as collector_main
+from watchhunter.collector import collect
+from watchhunter.collector import main as collector_main
 from watchhunter.core import Store
 from watchhunter.notifications import (
-    NotificationSettings, deliver_local, load_settings, notification_support,
-    notify_new_alerts, qualifies, save_settings, send_test_notification,
+    NotificationSettings,
+    deliver_local,
+    load_settings,
+    notification_support,
+    notify_new_alerts,
+    qualifies,
+    save_settings,
+    send_test_notification,
 )
 from watchhunter.scheduler import _payload
 
-NOW = datetime.now(timezone.utc).isoformat()
+NOW = datetime.now(UTC).isoformat()
 
 
 def event(source="cert_eu", title="Acme Gateway critical advisory", external_id="1", **overrides):

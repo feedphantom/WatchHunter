@@ -133,7 +133,7 @@ def qualifies(alert: dict, settings: NotificationSettings) -> bool:
 def dedup_key(alert: dict) -> str:
     """One notification per grouped story: target + normalized title."""
     title = " ".join(normalize(str(alert.get("title", ""))).split())
-    return hashlib.sha256(f"{alert.get('rule_id')}\0{title}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{alert.get('rule_id')}\0{title}".encode()).hexdigest()
 
 
 def _claim(store, alert: dict) -> bool:
