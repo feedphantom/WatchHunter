@@ -9,11 +9,14 @@ import re
 import sqlite3
 import unicodedata
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from hunter_common import make_bundle, utc_now
+
+from .entities import entity_values, extract_entities, indicators_text
+from .user_feeds import MAX_USER_FEEDS, clean_feed_name, validate_feed_url
 
 STATUSES = ("pending", "reviewed", "dismissed")
 SEVERITIES = ("info", "low", "medium", "high", "critical")
@@ -80,7 +83,7 @@ def _parse_time(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def score_alert(alert: dict[str, Any], corroborating_sources: int = 1, now: datetime | None = None) -> dict[str, int]:
@@ -90,7 +93,7 @@ def score_alert(alert: dict[str, Any], corroborating_sources: int = 1, now: date
     moment = _parse_time(alert.get("event_at")) or _parse_time(alert.get("last_seen"))
     recency = 0
     if moment is not None:
-        age_days = ((now or datetime.now(timezone.utc)) - moment).total_seconds() / 86400
+        age_days = ((now or datetime.now(UTC)) - moment).total_seconds() / 86400
         recency = 20 if age_days <= 1 else 15 if age_days <= 7 else 10 if age_days <= 30 else 5 if age_days <= 90 else 0
     corroboration = min(15, max(0, int(corroborating_sources) - 1) * 5)
     parts = {"priority": priority, "field": field, "recency": recency, "corroboration": corroboration}
@@ -153,8 +156,27 @@ class Store:
                     events_seen INTEGER NOT NULL DEFAULT 0, events_new INTEGER NOT NULL DEFAULT 0,
                     alerts_new INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS user_feeds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    url TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS alerts_status_idx ON alerts(status);
                 CREATE INDEX IF NOT EXISTS events_source_idx ON events(source);
+                CREATE TABLE IF NOT EXISTS notification_settings (
+                    id INTEGER PRIMARY KEY CHECK(id=1),
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    min_score INTEGER NOT NULL DEFAULT 70 CHECK(min_score BETWEEN 0 AND 100),
+                    min_priority TEXT NOT NULL DEFAULT 'high' CHECK(min_priority IN ('low','medium','high')),
+                    language TEXT NOT NULL DEFAULT 'es' CHECK(language IN ('es','en'))
+                );
+                CREATE TABLE IF NOT EXISTS notification_log (
+                    dedup_key TEXT PRIMARY KEY,
+                    alert_id INTEGER NOT NULL,
+                    rule_id INTEGER NOT NULL,
+                    score INTEGER NOT NULL,
+                    notified_at TEXT NOT NULL
+                );
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(rules)")}
             if "priority" not in columns:  # databases created before watchlist priorities
@@ -211,6 +233,36 @@ class Store:
             return {"index_removed": remove_search_items("WatchHunter", ids=removed, case_id="")}
         except (ValueError, sqlite3.Error, OSError) as error:
             return {"index_error": str(error)[:500]}
+
+    def add_feed(self, name: str, url: str) -> int:
+        """Save an analyst-defined feed; syntax/host rules now, DNS at fetch."""
+        cleaned_name = clean_feed_name(name)
+        cleaned_url = validate_feed_url(url)
+        with self.connect() as db:
+            count = db.execute("SELECT count(*) FROM user_feeds").fetchone()[0]
+            if count >= MAX_USER_FEEDS:
+                raise ValueError(f"Máximo {MAX_USER_FEEDS} feeds propios / Maximum {MAX_USER_FEEDS} custom feeds.")
+            return int(db.execute("INSERT INTO user_feeds(name,url,created_at) VALUES(?,?,?)",
+                                  (cleaned_name, cleaned_url, utc_now())).lastrowid)
+
+    def feeds(self, enabled_only=False) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM user_feeds" + (" WHERE enabled=1" if enabled_only else "") + " ORDER BY name").fetchall()
+        return [dict(row) for row in rows]
+
+    def feed(self, feed_id: int) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM user_feeds WHERE id=?", (int(feed_id),)).fetchone()
+        return dict(row) if row else None
+
+    def set_feed_enabled(self, feed_id: int, enabled: bool):
+        with self.connect() as db:
+            db.execute("UPDATE user_feeds SET enabled=? WHERE id=?", (int(enabled), int(feed_id)))
+
+    def delete_feed(self, feed_id: int):
+        """Delete the feed definition; stored events and alerts remain."""
+        with self.connect() as db:
+            db.execute("DELETE FROM user_feeds WHERE id=?", (int(feed_id),))
 
     def start_run(self, mode: str) -> int:
         with self.connect() as db:
@@ -291,10 +343,20 @@ class Store:
         with self.connect() as db:
             rows = db.execute(query, values).fetchall()
         result = [dict(row) | {"matches": json.loads(row["matched_json"]), "evidence": json.loads(row["evidence_json"])} for row in rows]
+        for row in result:
+            # Computed on read, so stored events gain extraction without a
+            # migration and the stored evidence stays exactly as collected.
+            row["entities"] = extract_entities(row)
         group_alerts(result)  # annotates score/corroborating_sources on each alert
         if after_alert_id is None:
             result.sort(key=lambda row: (row["score"]["total"], str(row["last_seen"])), reverse=True)
         return result
+
+    def max_alert_id(self) -> int:
+        """Highest alert id so far (0 when none); lets a collection run tell
+        exactly which alerts it created, for local notifications."""
+        with self.connect() as db:
+            return int(db.execute("SELECT COALESCE(MAX(id),0) FROM alerts").fetchone()[0])
 
     def set_status(self, alert_id: int, status: str):
         if status not in STATUSES:
@@ -311,22 +373,46 @@ class Store:
 
 
 def export_alerts(alerts: list[dict]) -> dict:
+    """Bundle for CaseHunter; typed entities also feed DetectionHunter.
+
+    DetectionHunter reads bundle entities of type ip/domain/hash_sha256/hash_sha1/hash_md5
+    and candidate values in entity_values, so extracted IoCs travel in both
+    places while CVE/product entities remain case context.
+    """
     findings, entities = [], {}
     for alert in alerts:
         terms = list(dict.fromkeys(match["term"] for match in alert["matches"]))
         for term in terms:
-            entities[normalize(term)] = {"type": "keyword", "value": term, "label": alert["rule_name"]}
+            entities[("keyword", normalize(term))] = {"type": "keyword", "value": term, "label": alert["rule_name"]}
+        extracted = alert.get("entities") or extract_entities(alert)
+        for group in ("cves", "products", "indicators"):
+            for item in extracted[group]:
+                # Bundle entity types are the CaseHunter contract types:
+                # hashes travel as hash_sha256/hash_sha1/hash_md5, not the
+                # extractor's internal sha256/sha1/md5 labels (CaseHunter
+                # would reject the whole bundle otherwise).
+                entity_type = {"sha256": "hash_sha256", "sha1": "hash_sha1",
+                               "md5": "hash_md5"}.get(item["type"], item["type"])
+                entities.setdefault((entity_type, normalize(item["value"])), {
+                    "type": entity_type, "value": item["value"],
+                    "label": "Extracted from WatchHunter alert (unvalidated): " + alert["title"][:160]})
+        values = list(dict.fromkeys(terms + entity_values(extracted)))[:1000]
         findings.append({
             "id": "watchhunter:" + alert["id"] + ":" + str(alert["rule_id"]),
             "title": alert["title"], "summary": alert["summary"], "source": alert["source"],
             "source_url": alert["source_url"], "observed_at": alert["last_seen"], "event_at": alert["event_at"] or "",
-            "entity_values": terms, "severity": alert["severity"], "kind": alert["kind"],
+            "entity_values": values, "severity": alert["severity"], "kind": alert["kind"],
             "evidence": alert["evidence"] | {"watch_rule": alert["rule_name"],
                 "watch_priority": alert.get("rule_priority", "medium"),
                 "relevance_score": alert.get("score", score_alert(alert))["total"],
                 "corroborating_sources": alert.get("corroborating_sources", [alert["source"]]),
-                "matches": alert["matches"],
+                "matches": alert["matches"], "extracted_entities": extracted,
                 "status": alert["status"], "first_seen": alert["first_seen"], "last_seen": alert["last_seen"],
                 "demo": bool(alert["is_demo"]), "collection_scope": "Public feed snapshot; not a complete historical archive"},
         })
     return make_bundle("WatchHunter", findings, entities=list(entities.values()))
+
+
+def export_indicators(alerts: list[dict]) -> str:
+    """Candidate IoCs as plain text, ready to paste into DetectionHunter."""
+    return indicators_text(alerts)
