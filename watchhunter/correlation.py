@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -40,7 +40,7 @@ def _parse_time(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _alert_moment(alert: dict) -> datetime | None:
@@ -125,7 +125,7 @@ def correlate_alerts(alerts: list[dict], now: datetime | None = None) -> list[di
         for entry in keys:
             carriers.setdefault(entry["key"], (entry["kind"], entry, []))[2].append(index)
     links: list[dict] = []
-    for key, (kind, entry, indexes) in carriers.items():
+    for kind, entry, indexes in carriers.values():
         linked: list[int] = []
         for index in indexes:
             # Link each carrier to the first earlier carrier it may join;
