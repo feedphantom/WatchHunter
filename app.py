@@ -10,6 +10,15 @@ import streamlit as st
 
 from hunter_bridge import index_bundle, render_case_handoff
 from hunter_common import load_bundle, render_brand_footer, safe_web_url, setup_page, t
+from ui_states import (
+    PRIMARY_SHORTCUT,
+    empty_state,
+    loading,
+    render_ui_preferences,
+    source_empty,
+    source_unavailable,
+    table_row_height,
+)
 from watchhunter import scheduler
 from watchhunter.collector import collect, ensure_demo_rule
 from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, export_indicators, group_alerts
@@ -79,9 +88,9 @@ def show_result(result):
         if row.get("index_error"):
             st.warning(t("Índice compartido no actualizado: ", "Shared index was not updated: ") + row["index_error"])
         if row["status"] == "error":
-            st.error(f"{source_name(row['source'])}: {row['error']}")
+            source_unavailable(source_name(row["source"]), row["error"])
         elif not row["records"]:
-            st.info(source_name(row["source"]) + t(": respuesta válida sin registros. No acredita ausencia de amenazas.", ": valid response with no records. This does not establish an absence of threats."))
+            source_empty(source_name(row["source"]))
 
 
 def schedule_controls(selected, names=None):
@@ -169,8 +178,8 @@ def overview(store):
         options = [*SOURCE_BY_ID, *enabled_feeds]
         selected = st.multiselect(t("Fuentes a consultar", "Sources to poll"), options, default=[*DEFAULT_SOURCE_IDS, *enabled_feeds], format_func=lambda value: source_name(value, names))
         st.caption(t("La consulta manual usa el botón. Para sondeo continuo, inicia la vigilancia más abajo. Las fuentes opt-in (GitHub Security Advisories, sin clave pero con límite de peticiones) no vienen preseleccionadas: añádelas solo si quieres consultarlas.", "Use the button for a manual poll. Start monitoring below for continuous polling. Opt-in sources (GitHub Security Advisories, keyless but rate-limited) are not preselected: add them only if you want to poll them."))
-        if st.button(t("Consultar ahora", "Poll now"), type="primary", disabled=not selected, width="stretch"):
-            with st.spinner(t("Consultando fuentes…", "Polling sources…")):
+        if st.button(t("Consultar ahora", "Poll now"), type="primary", disabled=not selected, width="stretch", shortcut=PRIMARY_SHORTCUT):
+            with loading(t("fuentes seleccionadas", "selected sources")):
                 result = collect(store, selected)
             st.session_state["watch_last_result"] = result
             st.rerun()
@@ -237,7 +246,7 @@ def targets(store):
         st.success(str(count) + t(" alertas creadas sobre material local. Las fechas de observación de la fuente no cambian.", " alerts created from local material. Source observation times remain unchanged."))
     rules = store.rules()
     if not rules:
-        st.info(t("Crea tu primer objetivo o carga la demo desde Resumen.", "Create your first target or load the demo from Overview."))
+        empty_state(t("Crea tu primer objetivo o carga la demo desde Resumen.", "Create your first target or load the demo from Overview."))
     for rule in rules:
         with st.expander(("🟢 " if rule["enabled"] else "⚪ ") + rule["name"], expanded=True):
             st.write(" · ".join(rule["terms"]))
@@ -282,7 +291,7 @@ def news(store):
                t(" historias agrupadas · máximo 2000, ordenadas por puntuación de relevancia (prioridad, campo, recencia y corroboración entre fuentes). La exportación usa estos filtros.",
                  " grouped stories · maximum 2000, sorted by relevance score (priority, match field, recency and cross-source corroboration). Export uses these filters."))
     if not rows:
-        st.info(t("No hay coincidencias para estos filtros. Si cargaste la demo, selecciona «Solo demo ficticia».", "No matches for these filters. If you loaded the demo, select ‘Fictional demo only’."))
+        empty_state(t("No hay coincidencias para estos filtros. Si cargaste la demo, selecciona «Solo demo ficticia».", "No matches for these filters. If you loaded the demo, select ‘Fictional demo only’."), filtered=True)
         return
     stories = [story for story in correlate_alerts(rows) if story["correlated"]]
     if stories:
@@ -314,7 +323,7 @@ def news(store):
         t("Objetivo", "Target"): group["rule_name"], t("Título", "Title"): group["title"],
         t("Fuentes", "Sources"): ", ".join(source_name(source, names) for source in group["sources"]),
         t("Estado", "Status"): status_name(group["alert"]["status"]),
-        t("Última observación", "Last seen"): group["alert"]["last_seen"]} for group in groups], hide_index=True, width="stretch")
+        t("Última observación", "Last seen"): group["alert"]["last_seen"]} for group in groups], hide_index=True, width="stretch", row_height=table_row_height(), alt=t("Tabla de coincidencias agrupadas", "Grouped matches table"))
     st.caption(t("La puntuación (0–100) ordena la revisión; no es una severidad ni confirma un incidente. El detalle y la exportación conservan cada alerta por fuente.",
                  "The score (0–100) orders review; it is not a severity and does not confirm an incident. Detail and export keep every per-source alert."))
     try:
@@ -463,6 +472,7 @@ def sources_page(store):
 
 def main():
     setup_page("WatchHunter", "Vigilancia pública y coincidencias locales · Public monitoring and local matching", "📡")
+    render_ui_preferences()
     store = Store()
     navigation = st.sidebar.radio(t("Espacio de trabajo", "Workspace"), ["overview", "targets", "news", "runs", "sources"],
         format_func=lambda value: {"overview": t("Resumen", "Overview"), "targets": t("Objetivos", "Targets"),
