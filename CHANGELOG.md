@@ -23,6 +23,8 @@ been published yet.
   default CLI/scheduler polls because the unauthenticated GitHub API is
   rate-limited per IP. CISA KEV, Ransomwhere, CERT-EU and INCIBE-CERT
   were already fixed sources.
+- `CONTRIBUTING.md`, `SECURITY.md` (private reporting via GitHub's Security
+  tab, synthetic reproducers only) and issue/PR templates.
 
 ## [1.1.0] - 2026-12-17
 
