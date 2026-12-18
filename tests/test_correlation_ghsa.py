@@ -3,13 +3,15 @@
 All fixtures are synthetic and local: no network is used.
 """
 import json
+import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import Mock
 
 from watchhunter.collector import collect
-from watchhunter.correlation import correlate_alerts
 from watchhunter.core import Store
+from watchhunter.correlation import correlate_alerts
 from watchhunter.entities import extract_entities
 from watchhunter.sources import (
     DEFAULT_SOURCE_IDS,
@@ -18,10 +20,8 @@ from watchhunter.sources import (
     fetch_source,
     parse_ghsa,
 )
-import tempfile
-from pathlib import Path
 
-NOW = datetime(2026, 12, 18, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 18, tzinfo=UTC)
 
 
 def alert(alert_id, source, title, summary="", event_at="2026-12-17T10:00:00+00:00",
