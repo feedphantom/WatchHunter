@@ -24,7 +24,7 @@ from hunter_common import utc_now
 
 from .collector import collect, ensure_demo_rule
 from .core import Store, default_db_path
-from .sources import SOURCE_BY_ID
+from .sources import DEFAULT_SOURCE_IDS, SOURCE_BY_ID
 from .user_feeds import feed_source_id, is_user_feed_source
 
 
@@ -126,7 +126,7 @@ def _payload(raw: str) -> dict:
 
 def _public(row) -> dict:
     if row is None:
-        return {"state": "stopped", "active": False, "pid": None, "interval": 1800, "sources": list(SOURCE_BY_ID), "demo": False, "attempts": 0, "last_attempt": None, "last_run": None, "next_run": None, "last_result": None, "heartbeat": None}
+        return {"state": "stopped", "active": False, "pid": None, "interval": 1800, "sources": list(DEFAULT_SOURCE_IDS), "demo": False, "attempts": 0, "last_attempt": None, "last_run": None, "next_run": None, "last_result": None, "heartbeat": None}
     value = _payload(row["payload"])
     heartbeat = row["heartbeat"]
     if type(heartbeat) not in (int, float) or not math.isfinite(heartbeat):
@@ -315,7 +315,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Explicit WatchHunter detached scheduler; outputs JSON")
     parser.add_argument("action", choices=("status", "start", "stop", "worker"))
     parser.add_argument("--interval", type=int, default=1800)
-    parser.add_argument("--sources", nargs="+", default=list(SOURCE_BY_ID), help="Fixed source IDs and/or user_feed:<id>")
+    parser.add_argument("--sources", nargs="+", default=list(DEFAULT_SOURCE_IDS), help="Fixed source IDs and/or user_feed:<id>")
     parser.add_argument("--user-feeds", action="store_true", help="Also schedule enabled analyst-defined feeds")
     parser.add_argument("--demo", action="store_true", help="Fictional offline collection")
     parser.add_argument("--token", default="", help=argparse.SUPPRESS)
