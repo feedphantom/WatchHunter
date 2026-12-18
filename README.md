@@ -204,6 +204,13 @@ red) comprueban que la salida `hunter.bundle/v1` de esta herramienta la
 aceptan CaseHunter/HunterSuite. Detalle y workflow exacto pendiente de
 aplicar por la web de GitHub: [docs/quality.md](docs/quality.md).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, ground rules (local-first,
+no automatic attribution, synthetic data only, ES/EN strings) and the PR
+checklist. Security reports follow [SECURITY.md](SECURITY.md): private
+first, synthetic reproducers only.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).
