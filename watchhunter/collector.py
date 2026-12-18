@@ -13,7 +13,7 @@ from hunter_common import utc_now
 from .core import PRIORITIES, Store
 from .integration import index_saved_alerts
 from .notifications import NotificationSettings, load_settings, notify_new_alerts, save_settings, send_test_notification
-from .sources import SOURCE_BY_ID, fetch_source, parse_rss
+from .sources import DEFAULT_SOURCE_IDS, SOURCE_BY_ID, fetch_source, parse_rss
 from .user_feeds import feed_source_id, fetch_user_feed, is_user_feed_source
 
 LOG = logging.getLogger("watchhunter")
@@ -35,7 +35,7 @@ def ensure_demo_rule(store: Store):
 
 
 def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetcher=fetch_source, cancelled=None, feed_fetcher=fetch_user_feed, notification_sender=None) -> dict:
-    ids = list(SOURCE_BY_ID) if source_ids is None else list(dict.fromkeys(source_ids))
+    ids = list(DEFAULT_SOURCE_IDS) if source_ids is None else list(dict.fromkeys(source_ids))
     if not demo and (not ids or any(item not in SOURCE_BY_ID and not is_user_feed_source(item) for item in ids)):
         raise ValueError("Select one or more known sources")
     run_id = store.start_run("demo" if demo else "live")
@@ -137,7 +137,7 @@ def main(argv=None) -> int:
         return 0 if ok else 1
     if args.demo:
         ensure_demo_rule(store)
-    sources = list(args.sources) if args.sources else list(SOURCE_BY_ID)
+    sources = list(args.sources) if args.sources else list(DEFAULT_SOURCE_IDS)
     if args.user_feeds and not args.demo:
         sources += [feed_source_id(feed["id"]) for feed in store.feeds(enabled_only=True)]
     try:

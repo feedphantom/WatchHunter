@@ -29,6 +29,9 @@ class Source:
     scope_es: str
     scope_en: str
     redirect_hosts: tuple[str, ...] = ()
+    # Opt-in sources are never part of a default poll (UI, CLI or
+    # scheduler); the analyst must select them explicitly by id.
+    opt_in: bool = False
 
 
 SOURCES = (
@@ -41,8 +44,18 @@ SOURCES = (
     Source("ncsc_uk", "NCSC UK · Reports", "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml", "rss", "RSS oficial de informes públicos; no inventario de incidentes", "Official public reports RSS; not an incident inventory"),
     Source("incibe", "INCIBE-CERT · Avisos", "https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed", "rss", "RSS oficial de avisos técnicos en español", "Official technical advisory RSS in Spanish"),
     Source("jpcert", "JPCERT/CC", "https://www.jpcert.or.jp/english/rss/jpcert-en.rdf", "rss", "RSS RDF oficial de avisos y publicaciones en inglés", "Official English advisory and publication RDF RSS"),
+    # Opt-in: the unauthenticated GitHub API is rate-limited per IP, so this
+    # source only runs when explicitly selected.  Reviewed advisories only,
+    # most recently published first, one bounded page.
+    Source("github_advisories", "GitHub Security Advisories",
+           "https://api.github.com/advisories?type=reviewed&per_page=100&sort=published&direction=desc",
+           "ghsa",
+           "Opt-in: última página (100) de advisories revisados de la GitHub Advisory Database, sin clave; la API pública tiene límite de peticiones por IP",
+           "Opt-in: latest page (100) of reviewed GitHub Advisory Database entries, no key; the public API is rate-limited per IP",
+           opt_in=True),
 )
 SOURCE_BY_ID = {source.id: source for source in SOURCES}
+DEFAULT_SOURCE_IDS = [source.id for source in SOURCES if not source.opt_in]
 
 
 class ParseError(ValueError):
@@ -208,13 +221,87 @@ def parse_victims(raw: bytes, source="ransomwhere") -> list[dict]:
     return events
 
 
+GHSA_SEVERITIES = {"critical": "critical", "high": "high", "medium": "medium", "low": "low"}
+
+
+def parse_ghsa(raw: bytes, source="github_advisories") -> list[dict]:
+    """GitHub Advisory Database records (reviewed, one bounded page).
+
+    Only fields the public API documents are read; withdrawn advisories
+    are skipped.  Package/ecosystem and CVE travel in evidence so entity
+    extraction and correlation see the same product/CVE as other sources.
+    """
+    data = _json(raw)
+    if not isinstance(data, list):
+        raise ParseError("Expected GitHub advisories array; source format may have changed")
+    if len(data) > MAX_ITEMS:
+        raise ParseError("GitHub advisories record limit exceeded")
+    events = []
+    for item in data[:100]:
+        if not isinstance(item, dict) or item.get("withdrawn_at"):
+            continue
+        ghsa_id = plain(item.get("ghsa_id"), 64)
+        summary = plain(item.get("summary"), 500)
+        if not re.fullmatch(r"GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}", ghsa_id) or not summary:
+            continue
+        cve = plain(item.get("cve_id"), 32).upper()
+        if not re.fullmatch(r"CVE-\d{4}-\d{4,}", cve):
+            cve = ""
+        packages = []
+        for vulnerability in item.get("vulnerabilities") or []:
+            if not isinstance(vulnerability, dict):
+                continue
+            package = vulnerability.get("package") if isinstance(vulnerability.get("package"), dict) else {}
+            name = plain(package.get("name"), 200)
+            if not name:
+                continue
+            patched = vulnerability.get("first_patched_version")
+            packages.append({
+                "ecosystem": plain(package.get("ecosystem"), 64),
+                "name": name,
+                "vulnerable_version_range": plain(vulnerability.get("vulnerable_version_range"), 200),
+                "first_patched_version": plain(
+                    patched.get("identifier") if isinstance(patched, dict) else patched, 100),
+            })
+            if len(packages) >= 20:
+                break
+        package_label = ", ".join(
+            f"{entry['ecosystem']}/{entry['name']}" if entry["ecosystem"] else entry["name"]
+            for entry in packages[:3])
+        title = plain(f"{cve + ' · ' if cve else ''}{package_label + ': ' if package_label else ''}{summary}", 500)
+        description = plain(item.get("description"))
+        ranges = "; ".join(
+            f"{entry['name']} {entry['vulnerable_version_range']}"
+            + (f" (patched in {entry['first_patched_version']})" if entry["first_patched_version"] else "")
+            for entry in packages if entry["vulnerable_version_range"])
+        events.append({
+            "source": source, "external_id": ghsa_id, "title": title,
+            "summary": plain(f"{description} Affected: {ranges}." if ranges else description),
+            "source_url": public_url(item.get("html_url")) or f"https://github.com/advisories/{ghsa_id}",
+            "event_at": date_iso(item.get("published_at") or item.get("updated_at")),
+            "kind": "github_advisory",
+            "severity": GHSA_SEVERITIES.get(str(item.get("severity", "")).casefold(), "info"),
+            "evidence": {
+                "adapter": "ghsa", "ghsa_id": ghsa_id, "cveID": cve,
+                "product": packages[0]["name"] if packages else "",
+                "ecosystem": packages[0]["ecosystem"] if packages else "",
+                "packages": packages,
+                "severity_note": "GitHub-reviewed advisory severity; not confirmation of local exposure",
+                "rate_limit_note": "Unauthenticated GitHub API page; opt-in source",
+            },
+        })
+    if data and not events:
+        raise ParseError("No usable GitHub advisory records; source format may have changed")
+    return events
+
+
 def fetch_source(source: Source, session=None) -> list[dict]:
     client = session or requests
     requested_url = source.url
     origin = urlsplit(source.url)
     for hop in range(3):
         # requests cannot choose redirect targets; review each hop before fetching.
-        with client.get(requested_url, headers={"User-Agent": "WatchHunter/1.0 (+public-feed-monitor)", "Accept": "application/json,application/rss+xml,application/xml,text/xml"},
+        with client.get(requested_url, headers={"User-Agent": "WatchHunter/1.0 (+public-feed-monitor)", "Accept": "application/vnd.github+json" if source.format == "ghsa" else "application/json,application/rss+xml,application/xml,text/xml"},
                         timeout=(5, 25), stream=True, verify=True, allow_redirects=False) as response:
             response.raise_for_status()
             if 300 <= response.status_code < 400:
@@ -240,7 +327,7 @@ def fetch_source(source: Source, session=None) -> list[dict]:
                 parts.append(chunk)
             raw = b"".join(parts)
             break
-    parser = {"rss": parse_rss, "kev": parse_kev, "victims": parse_victims}[source.format]
+    parser = {"rss": parse_rss, "kev": parse_kev, "victims": parse_victims, "ghsa": parse_ghsa}[source.format]
     events = parser(raw, source.id)
     for event in events:
         event["evidence"]["source_feed_url"] = source.url
