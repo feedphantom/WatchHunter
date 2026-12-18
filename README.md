@@ -175,6 +175,26 @@ Saved alerts are published to the suite’s local index when querying, reevaluat
 
 `hunter_common.py`, the requirements, and the launcher are part of the suite’s shared contract and ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
 
+## Quality checks / Comprobaciones de calidad
+
+Lint (ruff) and a coverage threshold (75%, a ratchet set
+below the measured baseline) are configured in `pyproject.toml`; the
+bundle contract tests (`tests/test_bundle_contract.py`, synthetic and
+offline) check that this tool's `hunter.bundle/v1` output is accepted by
+CaseHunter/HunterSuite. Dev tools: `python -m pip install -r
+requirements-dev.txt`, then `python -m ruff check .` and
+`python -m coverage run -m unittest discover -s tests &&
+python -m coverage report`. Details, limits (E501/`ruff format` not yet
+enforced) and the exact CI workflow still to apply through the GitHub
+web UI: [docs/quality.md](docs/quality.md).
+
+Lint (ruff) y umbral de cobertura (75%, trinquete por
+debajo de la línea base medida) están en `pyproject.toml`; los tests de
+contrato del bundle (`tests/test_bundle_contract.py`, sintéticos y sin
+red) comprueban que la salida `hunter.bundle/v1` de esta herramienta la
+aceptan CaseHunter/HunterSuite. Detalle y workflow exacto pendiente de
+aplicar por la web de GitHub: [docs/quality.md](docs/quality.md).
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

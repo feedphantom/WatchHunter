@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import streamlit as st
 
-from hunter_common import load_bundle, safe_web_url, setup_page, t
 from hunter_bridge import index_bundle, render_case_handoff
+from hunter_common import load_bundle, safe_web_url, setup_page, t
+from watchhunter import scheduler
 from watchhunter.collector import collect, ensure_demo_rule
 from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, export_indicators, group_alerts
-from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
-from watchhunter.sources import SOURCE_BY_ID, SOURCES
-from watchhunter import scheduler
-from watchhunter.notifications import NotificationSettings, load_settings, notification_support, save_settings, send_test_notification
 from watchhunter.integration import index_saved_alerts
+from watchhunter.notifications import (
+    NotificationSettings,
+    load_settings,
+    notification_support,
+    save_settings,
+    send_test_notification,
+)
+from watchhunter.sources import SOURCE_BY_ID, SOURCES
+from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
 
 
 def source_name(value, feed_names=None):
@@ -87,7 +93,7 @@ def schedule_controls(selected, names=None):
     interval = columns[0].number_input(t("Intervalo (segundos)", "Interval (seconds)"), min_value=60, max_value=604800, value=current.get("interval", 1800), step=60)
     columns[1].metric(t("Intentos del proceso", "Worker attempts"), current.get("attempts", 0))
     next_run = current.get("next_run")
-    columns[2].write(t("Próxima ejecución (UTC): ", "Next run (UTC): ") + (datetime.fromtimestamp(next_run, timezone.utc).isoformat(timespec="seconds") if next_run else "—"))
+    columns[2].write(t("Próxima ejecución (UTC): ", "Next run (UTC): ") + (datetime.fromtimestamp(next_run, UTC).isoformat(timespec="seconds") if next_run else "—"))
     st.caption(t("Último intento: ", "Last attempt: ") + str(current.get("last_attempt") or "—") + " · " + t("Última finalizada: ", "Last completed: ") + str(current.get("last_run") or "—"))
     demo = st.checkbox(t("Programar solo demo ficticia sin red", "Schedule fictional offline demo only"), value=bool(current.get("demo")), disabled=current.get("active", False))
     actions = st.columns(3)
@@ -150,7 +156,7 @@ def overview(store):
     st.subheader(t("Tu vigilancia, de un vistazo", "Your monitoring at a glance"))
     stats = store.stats()
     for column, key, label in zip(st.columns(4), ("rules", "events", "alerts", "pending"),
-                                 (t("Objetivos activos", "Active targets"), t("Eventos guardados", "Stored events"), t("Coincidencias", "Matches"), t("Pendientes", "Pending"))):
+                                 (t("Objetivos activos", "Active targets"), t("Eventos guardados", "Stored events"), t("Coincidencias", "Matches"), t("Pendientes", "Pending")), strict=False):
         column.metric(label, stats[key])
     st.caption(t("Los contadores incluyen la demo si se ha cargado. Una coincidencia indica una mención; requiere validación humana.", "Counts include the demo if loaded. A match indicates a mention and requires human validation."))
     st.divider()

@@ -1,8 +1,8 @@
 """Entity extraction, bundle handoff and user-feed SSRF/limits (synthetic data)."""
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from hunter_common import load_bundle
@@ -11,7 +11,10 @@ from watchhunter.core import Store, export_alerts, export_indicators
 from watchhunter.entities import extract_entities
 from watchhunter.sources import ParseError
 from watchhunter.user_feeds import (
-    MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, fetch_user_feed,
+    MAX_FEED_ENTRIES,
+    MAX_USER_FEEDS,
+    feed_source_id,
+    fetch_user_feed,
     validate_feed_url,
 )
 
@@ -98,10 +101,10 @@ class EntityExtractionTests(unittest.TestCase):
             typed = {(entity["type"], entity["value"]) for entity in bundle["entities"]}
             self.assertIn(("cve", "CVE-2099-0001"), typed)
             self.assertIn(("product", "Acme Gateway"), typed)
-            # Types DetectionHunter's bundle importer understands:
+            # CaseHunter contract types (DetectionHunter accepts them too):
             self.assertIn(("ip", "192.0.2.42"), typed)
             self.assertIn(("domain", "bad.example.test"), typed)
-            self.assertIn(("sha256", SHA256), typed)
+            self.assertIn(("hash_sha256", SHA256), typed)
             finding = bundle["findings"][0]
             self.assertIn("192.0.2.42", finding["entity_values"])
             self.assertEqual(finding["evidence"]["extracted_entities"]["cves"][0]["value"],

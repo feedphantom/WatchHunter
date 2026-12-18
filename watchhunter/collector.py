@@ -9,11 +9,12 @@ import time
 from pathlib import Path
 
 from hunter_common import utc_now
+
 from .core import PRIORITIES, Store
+from .integration import index_saved_alerts
 from .notifications import NotificationSettings, load_settings, notify_new_alerts, save_settings, send_test_notification
 from .sources import SOURCE_BY_ID, fetch_source, parse_rss
 from .user_feeds import feed_source_id, fetch_user_feed, is_user_feed_source
-from .integration import index_saved_alerts
 
 LOG = logging.getLogger("watchhunter")
 
