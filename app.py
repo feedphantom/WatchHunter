@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
-from hunter_common import load_bundle, safe_web_url, setup_page, t
+from hunter_common import load_bundle, safe_web_url, setup_page, t, render_brand_footer
 from hunter_bridge import index_bundle, render_case_handoff
 from watchhunter.collector import collect, ensure_demo_rule
 from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, export_indicators, group_alerts
@@ -437,6 +437,9 @@ def main():
     st.sidebar.caption(t("Los datos se guardan en este equipo. No hay consultas de red al abrir la aplicación.", "Data is saved on this computer. Opening the application makes no network requests."))
     flash()
     {"overview": overview, "targets": targets, "news": news, "runs": history, "sources": sources_page}[navigation](store)
+
+
+    render_brand_footer("WatchHunter")
 
 
 if __name__ == "__main__":
