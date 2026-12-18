@@ -9,9 +9,12 @@ import time
 from pathlib import Path
 
 from hunter_common import utc_now
-from .core import Store
-from .sources import SOURCE_BY_ID, fetch_source, parse_rss
+
+from .core import PRIORITIES, Store
 from .integration import index_saved_alerts
+from .notifications import NotificationSettings, load_settings, notify_new_alerts, save_settings, send_test_notification
+from .sources import DEFAULT_SOURCE_IDS, SOURCE_BY_ID, fetch_source, parse_rss
+from .user_feeds import feed_source_id, fetch_user_feed, is_user_feed_source
 
 LOG = logging.getLogger("watchhunter")
 
@@ -31,11 +34,12 @@ def ensure_demo_rule(store: Store):
         store.add_rule("DEMO · Acme", ["Acme", "example.com"])
 
 
-def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetcher=fetch_source, cancelled=None) -> dict:
-    ids = list(SOURCE_BY_ID) if source_ids is None else list(dict.fromkeys(source_ids))
-    if not demo and (not ids or any(item not in SOURCE_BY_ID for item in ids)):
+def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetcher=fetch_source, cancelled=None, feed_fetcher=fetch_user_feed, notification_sender=None) -> dict:
+    ids = list(DEFAULT_SOURCE_IDS) if source_ids is None else list(dict.fromkeys(source_ids))
+    if not demo and (not ids or any(item not in SOURCE_BY_ID and not is_user_feed_source(item) for item in ids)):
         raise ValueError("Select one or more known sources")
     run_id = store.start_run("demo" if demo else "live")
+    alerts_before = store.max_alert_id()
     results, seen, new, alerts = [], 0, 0, 0
     for source_id in (["demo"] if demo else ids):
         if cancelled is not None and cancelled():
@@ -43,7 +47,15 @@ def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetch
             break
         started = time.monotonic()
         try:
-            events = demo_events() if demo else fetcher(SOURCE_BY_ID[source_id])
+            if demo:
+                events = demo_events()
+            elif is_user_feed_source(source_id):
+                feed = store.feed(int(source_id.split(":", 1)[1]))
+                if feed is None or not feed["enabled"]:
+                    raise ValueError("Custom feed no longer exists or is disabled")
+                events = feed_fetcher(feed)
+            else:
+                events = fetcher(SOURCE_BY_ID[source_id])
             events_new, alerts_new = store.ingest(events, is_demo=demo)
             seen += len(events)
             new += events_new
@@ -64,8 +76,23 @@ def collect(store: Store, source_ids: list[str] | None = None, demo=False, fetch
             results.append({"source": source_id, "status": "error", "records": 0,
                             "error": f"{type(error).__name__}: {str(error)[:800]}", "at": utc_now(),
                             "seconds": round(time.monotonic() - started, 2)})
+    notifications = {"enabled": load_settings(store).enabled, "considered": 0, "eligible": 0, "sent": 0,
+                     "duplicates": 0, "failed": 0, "skipped_demo": 0, "summarized": 0, "errors": []}
+    if alerts:
+        try:
+            # Only alerts created by this run are considered: enabling
+            # notifications never replays the backlog, and the demo (fictional
+            # data) is skipped inside notify_new_alerts.
+            fresh = store.alerts(after_alert_id=alerts_before, limit=20000)
+            notifications = notify_new_alerts(store, fresh, sender=notification_sender)
+        except Exception as error:
+            # Local notification is secondary; it must not undo collection.
+            LOG.warning("Local notifications unavailable: %s", error)
+            notifications["failed"] = 1
+            notifications["errors"] = [f"{type(error).__name__}: {error}"[:200]]
     store.finish_run(run_id, results, seen, new, alerts)
     return {"run_id": run_id, "events_seen": seen, "events_new": new, "alerts_new": alerts, "results": results,
+            "notifications": notifications,
             "ok": bool(results) and all(result["status"] == "ok" for result in results)}
 
 
@@ -78,6 +105,12 @@ def main(argv=None) -> int:
     parser.add_argument("--db", type=Path, help="SQLite database path")
     parser.add_argument("--demo", action="store_true", help="Load fictional fixture and demo rule offline")
     parser.add_argument("--sources", nargs="+", choices=list(SOURCE_BY_ID), help="Subset of fixed sources")
+    parser.add_argument("--user-feeds", action="store_true", help="Also poll enabled analyst-defined RSS/Atom feeds")
+    parser.add_argument("--notifications", choices=("on", "off"), help="Persist opt-in local desktop notifications for high-priority, high-score new alerts (default: off)")
+    parser.add_argument("--notify-min-score", type=int, help="Persist minimum relevance score 0-100 for local notifications")
+    parser.add_argument("--notify-min-priority", choices=list(PRIORITIES), help="Persist minimum target priority for local notifications")
+    parser.add_argument("--notify-language", choices=("es", "en"), help="Persist local notification language")
+    parser.add_argument("--notify-test", action="store_true", help="Send one local test notification and exit (no collection)")
     args = parser.parse_args(argv)
     if args.interval < 60:
         parser.error("--interval must be at least 60 seconds")
@@ -88,11 +121,28 @@ def main(argv=None) -> int:
     except ImportError:
         pass  # requests still verifies TLS with its default CA store.
     store = Store(args.db)
+    if args.notifications or args.notify_min_score is not None or args.notify_min_priority or args.notify_language:
+        current = load_settings(store)
+        try:
+            save_settings(store, NotificationSettings(
+                enabled=current.enabled if args.notifications is None else args.notifications == "on",
+                min_score=current.min_score if args.notify_min_score is None else args.notify_min_score,
+                min_priority=current.min_priority if args.notify_min_priority is None else args.notify_min_priority,
+                language=current.language if args.notify_language is None else args.notify_language))
+        except ValueError as error:
+            parser.error(str(error))
+    if args.notify_test:
+        ok, reason = send_test_notification(load_settings(store).language)
+        print(json.dumps({"notification_test": ok, "detail": reason}, ensure_ascii=False), flush=True)
+        return 0 if ok else 1
     if args.demo:
         ensure_demo_rule(store)
+    sources = list(args.sources) if args.sources else list(DEFAULT_SOURCE_IDS)
+    if args.user_feeds and not args.demo:
+        sources += [feed_source_id(feed["id"]) for feed in store.feeds(enabled_only=True)]
     try:
         while True:
-            result = collect(store, args.sources, args.demo)
+            result = collect(store, sources, args.demo)
             print(json.dumps(result, ensure_ascii=False), flush=True)
             if not args.loop:
                 return 0 if result["ok"] else 1
