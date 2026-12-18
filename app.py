@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import streamlit as st
 
-from hunter_common import load_bundle, safe_web_url, setup_page, t
 from hunter_bridge import index_bundle, render_case_handoff
+from hunter_common import load_bundle, render_brand_footer, safe_web_url, setup_page, t
+from watchhunter import scheduler
 from watchhunter.collector import collect, ensure_demo_rule
 from watchhunter.core import PRIORITIES, STATUSES, Store, export_alerts, export_indicators, group_alerts
-from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
-from watchhunter.correlation import correlate_alerts
-from watchhunter.sources import DEFAULT_SOURCE_IDS, SOURCE_BY_ID, SOURCES
-from watchhunter import scheduler
-from watchhunter.notifications import NotificationSettings, load_settings, notification_support, save_settings, send_test_notification
 from watchhunter.integration import index_saved_alerts
+from watchhunter.notifications import (
+    NotificationSettings,
+    load_settings,
+    notification_support,
+    save_settings,
+    send_test_notification,
+)
+from watchhunter.sources import SOURCE_BY_ID, SOURCES
+from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
 
 
 def source_name(value, feed_names=None):
@@ -88,7 +93,7 @@ def schedule_controls(selected, names=None):
     interval = columns[0].number_input(t("Intervalo (segundos)", "Interval (seconds)"), min_value=60, max_value=604800, value=current.get("interval", 1800), step=60)
     columns[1].metric(t("Intentos del proceso", "Worker attempts"), current.get("attempts", 0))
     next_run = current.get("next_run")
-    columns[2].write(t("Próxima ejecución (UTC): ", "Next run (UTC): ") + (datetime.fromtimestamp(next_run, timezone.utc).isoformat(timespec="seconds") if next_run else "—"))
+    columns[2].write(t("Próxima ejecución (UTC): ", "Next run (UTC): ") + (datetime.fromtimestamp(next_run, UTC).isoformat(timespec="seconds") if next_run else "—"))
     st.caption(t("Último intento: ", "Last attempt: ") + str(current.get("last_attempt") or "—") + " · " + t("Última finalizada: ", "Last completed: ") + str(current.get("last_run") or "—"))
     demo = st.checkbox(t("Programar solo demo ficticia sin red", "Schedule fictional offline demo only"), value=bool(current.get("demo")), disabled=current.get("active", False))
     actions = st.columns(3)
@@ -151,7 +156,7 @@ def overview(store):
     st.subheader(t("Tu vigilancia, de un vistazo", "Your monitoring at a glance"))
     stats = store.stats()
     for column, key, label in zip(st.columns(4), ("rules", "events", "alerts", "pending"),
-                                 (t("Objetivos activos", "Active targets"), t("Eventos guardados", "Stored events"), t("Coincidencias", "Matches"), t("Pendientes", "Pending"))):
+                                 (t("Objetivos activos", "Active targets"), t("Eventos guardados", "Stored events"), t("Coincidencias", "Matches"), t("Pendientes", "Pending")), strict=False):
         column.metric(label, stats[key])
     st.caption(t("Los contadores incluyen la demo si se ha cargado. Una coincidencia indica una mención; requiere validación humana.", "Counts include the demo if loaded. A match indicates a mention and requires human validation."))
     st.divider()
@@ -161,8 +166,8 @@ def overview(store):
         names = feed_names(store)
         enabled_feeds = [feed_source_id(feed["id"]) for feed in store.feeds(enabled_only=True)]
         options = [*SOURCE_BY_ID, *enabled_feeds]
-        selected = st.multiselect(t("Fuentes a consultar", "Sources to poll"), options, default=[*DEFAULT_SOURCE_IDS, *enabled_feeds], format_func=lambda value: source_name(value, names))
-        st.caption(t("La consulta manual usa el botón. Para sondeo continuo, inicia la vigilancia más abajo. Las fuentes opt-in (GitHub Security Advisories, sin clave pero con límite de peticiones) no vienen preseleccionadas: añádelas solo si quieres consultarlas.", "Use the button for a manual poll. Start monitoring below for continuous polling. Opt-in sources (GitHub Security Advisories, keyless but rate-limited) are not preselected: add them only if you want to poll them."))
+        selected = st.multiselect(t("Fuentes a consultar", "Sources to poll"), options, default=options, format_func=lambda value: source_name(value, names))
+        st.caption(t("La consulta manual usa el botón. Para sondeo continuo, inicia la vigilancia más abajo.", "Use the button for a manual poll. Start monitoring below for continuous polling."))
         if st.button(t("Consultar ahora", "Poll now"), type="primary", disabled=not selected, width="stretch"):
             with st.spinner(t("Consultando fuentes…", "Polling sources…")):
                 result = collect(store, selected)
@@ -278,32 +283,6 @@ def news(store):
     if not rows:
         st.info(t("No hay coincidencias para estos filtros. Si cargaste la demo, selecciona «Solo demo ficticia».", "No matches for these filters. If you loaded the demo, select ‘Fictional demo only’."))
         return
-    stories = [story for story in correlate_alerts(rows) if story["correlated"]]
-    if stories:
-        st.markdown("#### " + t("Historias correlacionadas (CVE / producto / IoC compartidos)", "Correlated stories (shared CVE / product / IoC)"))
-        st.caption(t("Alertas enlazadas por compartir CVE, producto afectado o IoC candidato (los enlaces solo por producto exigen fechas a 90 días o menos). La puntuación combinada parte de la mejor alerta y suma fuentes distintas, tipos de entidad compartida y severidad alta/crítica del adaptador. Compartir una entidad no prueba que sea el mismo incidente: es una ayuda de revisión.",
-                     "Alerts linked by a shared CVE, affected product or candidate IoC (product-only links require dates within 90 days). The combined score starts from the best alert and adds distinct sources, shared entity types and adapter high/critical severity. Sharing an entity does not prove the same incident: it is a review aid."))
-        st.dataframe([{t("Puntuación combinada", "Combined score"): story["score"]["total"],
-            t("Alertas", "Alerts"): len(story["alerts"]),
-            t("Fuentes", "Sources"): ", ".join(source_name(source, names) for source in story["sources"]),
-            t("Entidades compartidas", "Shared entities"): ", ".join(
-                f"{entity['kind']}: {entity['value']}" for entity in story["shared_entities"][:6]),
-            t("Título", "Title"): story["title"],
-            t("Primera", "First"): story["first_at"], t("Última", "Last"): story["last_at"]}
-            for story in stories], hide_index=True, width="stretch")
-        story_choice = st.selectbox(t("Abrir historia correlacionada", "Open correlated story"), range(len(stories)),
-            format_func=lambda index: f"{stories[index]['score']['total']} · {stories[index]['title'][:120]}")
-        story = stories[story_choice]
-        st.caption(t("Desglose de puntuación combinada: ", "Combined score breakdown: ") +
-                   " · ".join(f"{key} {value}" for key, value in story["score"].items()))
-        st.write(t("Timeline de la historia", "Story timeline"))
-        st.dataframe([{t("Fecha", "Date"): item["at"] or t("Sin fecha", "No date"),
-            t("Fuente", "Source"): source_name(item["source"], names),
-            t("Título", "Title"): item["title"], t("Objetivo", "Target"): item["rule_name"],
-            t("Estado", "Status"): status_name(item["status"])} for item in story["timeline"]],
-            hide_index=True, width="stretch")
-    else:
-        st.caption(t("Sin historias correlacionadas en esta selección: ninguna alerta comparte CVE, producto o IoC con otra.", "No correlated stories in this selection: no alert shares a CVE, product or IoC with another."))
     st.dataframe([{t("Puntuación", "Score"): group["score"]["total"], t("Prioridad", "Priority"): priority_name(group["rule_priority"]),
         t("Objetivo", "Target"): group["rule_name"], t("Título", "Title"): group["title"],
         t("Fuentes", "Sources"): ", ".join(source_name(source, names) for source in group["sources"]),
@@ -400,7 +379,7 @@ def sources_page(store):
             last.setdefault(result["source"], result)
     for source in SOURCES:
         with st.container(border=True):
-            st.markdown("#### " + source.name + (t(" · opt-in", " · opt-in") if source.opt_in else ""))
+            st.markdown("#### " + source.name)
             st.write(t(source.scope_es, source.scope_en))
             st.link_button(t("Endpoint público fijo", "Fixed public endpoint"), source.url)
             result = last.get(source.id)
@@ -464,6 +443,9 @@ def main():
     st.sidebar.caption(t("Los datos se guardan en este equipo. No hay consultas de red al abrir la aplicación.", "Data is saved on this computer. Opening the application makes no network requests."))
     flash()
     {"overview": overview, "targets": targets, "news": news, "runs": history, "sources": sources_page}[navigation](store)
+
+
+    render_brand_footer("WatchHunter")
 
 
 if __name__ == "__main__":

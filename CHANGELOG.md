@@ -8,19 +8,7 @@ been published yet.
 
 ## [Unreleased]
 
-### Added
-
-- Alert correlation in **Updates**: alerts sharing an extracted CVE,
-  affected product or candidate IoC are grouped into stories with a
-  combined score (best alert + distinct sources + shared entity types +
-  adapter severity) and a cross-source timeline. Product-only links
-  require dates within 90 days; sharing an entity is a review aid, not
-  proof of the same incident.
-- Opt-in **GitHub Security Advisories** source (latest 100 reviewed
-  entries, no key, withdrawn skipped). It is not preselected or part of
-  default CLI/scheduler polls because the unauthenticated GitHub API is
-  rate-limited per IP. CISA KEV, Ransomwhere, CERT-EU and INCIBE-CERT
-  were already fixed sources.
+- Suite visual polish: common dark theme, header/footer with version and suite link, and a per-tool SVG icon/favicon (shared crosshair system). README corrected to seven tools with release links; `run.sh` added for macOS/Linux.
 
 ## [1.1.0] - 2026-12-17
 
