@@ -1,5 +1,7 @@
 # WatchHunter
 
+<img src="assets/watchhunter-icon.svg" width="72" alt="WatchHunter icon">
+
 [![Tests](https://github.com/feedphantom/WatchHunter/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/feedphantom/WatchHunter/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Local MVP of the Hunter suite for monitoring mentions in public sources, reviewing them, and exporting them to CaseHunter. APTHunter serves as an ATT&CK catalog and InfoHunter as an on-demand OSINT lookup; WatchHunter keeps the monitoring history and observation dates.
@@ -8,15 +10,18 @@ Local MVP of the Hunter suite for monitoring mentions in public sources, reviewi
 
 ## Part of the Hunter suite
 
-WatchHunter is one of six local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
+WatchHunter is one of seven local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
 
+- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
 - [APTHunter](https://github.com/feedphantom/APTHunter) — MITRE ATT&CK group and technique context
 - [InfoHunter](https://github.com/feedphantom/InfoHunter) — on-demand OSINT for domains, emails and usernames
 - [DetectionHunter](https://github.com/feedphantom/DetectionHunter) — Windows/Sysmon log review and indicator matching
 - [CaseHunter](https://github.com/feedphantom/CaseHunter) — local investigation cases and evidence
-- [HunterSuite](https://github.com/feedphantom/HunterSuite) — launcher, shared search and backups for the suite
+- [ReverseHunter](https://github.com/feedphantom/ReverseHunter) — static triage of PE/ELF/Mach-O files and sandbox-report ingest; samples are never executed
 
-See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all six tools.
+See the [end-to-end demo](https://github.com/feedphantom/HunterSuite/tree/main/examples/demo) for a synthetic case that walks through all seven tools. Releases: [WatchHunter releases](https://github.com/feedphantom/WatchHunter/releases) · [HunterSuite releases](https://github.com/feedphantom/HunterSuite/releases).
+
+On macOS/Linux, start it with `bash run.sh` (equivalent of `run.ps1` on Windows; `bash run.sh --install-only` only prepares `.venv`). It serves on `http://127.0.0.1:8510`. For a reproducible install of the pinned stack, `requirements-lock.txt` freezes the full dependency set (see the header of that file for the Python versions it covers); `requirements.txt` remains the direct-dependency list.
 
 ## Getting started
 
@@ -174,26 +179,6 @@ Saved alerts are published to the suite’s local index when querying, reevaluat
 - `tests/`: unittest and Streamlit AppTest tests.
 
 `hunter_common.py`, the requirements, and the launcher are part of the suite’s shared contract and ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
-
-## Quality checks / Comprobaciones de calidad
-
-Lint (ruff) and a coverage threshold (75%, a ratchet set
-below the measured baseline) are configured in `pyproject.toml`; the
-bundle contract tests (`tests/test_bundle_contract.py`, synthetic and
-offline) check that this tool's `hunter.bundle/v1` output is accepted by
-CaseHunter/HunterSuite. Dev tools: `python -m pip install -r
-requirements-dev.txt`, then `python -m ruff check .` and
-`python -m coverage run -m unittest discover -s tests &&
-python -m coverage report`. Details, limits (E501/`ruff format` not yet
-enforced) and the exact CI workflow still to apply through the GitHub
-web UI: [docs/quality.md](docs/quality.md).
-
-Lint (ruff) y umbral de cobertura (75%, trinquete por
-debajo de la línea base medida) están en `pyproject.toml`; los tests de
-contrato del bundle (`tests/test_bundle_contract.py`, sintéticos y sin
-red) comprueban que la salida `hunter.bundle/v1` de esta herramienta la
-aceptan CaseHunter/HunterSuite. Detalle y workflow exacto pendiente de
-aplicar por la web de GitHub: [docs/quality.md](docs/quality.md).
 
 ## License
 
