@@ -16,7 +16,7 @@ narwhals==2.31.0
 numpy==2.5.5
 packaging==25.0
 pandas==2.3.3
-pillow==11.3.0
+pillow==13.0.0
 protobuf==6.33.6
 pyarrow==26.0.1
 pydeck==0.9.4
