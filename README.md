@@ -8,6 +8,8 @@ Local MVP of the Hunter suite for monitoring mentions in public sources, reviewi
 
 ![WatchHunter overview with the offline demo loaded](assets/watchhunter-overview.png)
 
+![WatchHunter second view](assets/watchhunter-second-view.png)
+
 ## Part of the Hunter suite
 
 WatchHunter is one of seven local-first CTI tools that exchange findings as `hunter.bundle/v1` bundles. The rest of the suite:
