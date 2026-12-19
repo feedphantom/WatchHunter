@@ -16,5 +16,6 @@
 - [ ] README updated if behaviour/limits/setup changed
 - [ ] New UI strings in ES and EN
 - [ ] No real indicators, case data, credentials or samples anywhere
-- [ ] If `hunter_common.py`/`hunter_bridge.py` changed: replicated in the
-      other repos and shared-code manifest updated
+- [ ] If shared behaviour changed: landed in `hunter-shared` first and
+      the pin bumped here (full SHA); if `ui_states.py` changed:
+      replicated identically in the other repos
