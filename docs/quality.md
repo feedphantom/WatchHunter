@@ -18,8 +18,10 @@
   `tests/test_bundle_contract.py` genera un bundle sintético con el
   productor real de esta herramienta, lo valida contra el contrato que
   CaseHunter exige al importar (tipos de entidad, severidades, campos
-  obligatorios) y lo indexa/encola con la copia local de
-  `hunter_bridge.py` en un directorio temporal. Sin red. El contrato
+  obligatorios) y lo indexa/encola con el shim local
+  `hunter_bridge.py` (que reexporta `hunter-shared` v0.1.1, pinneado
+  por SHA completo `62ebe1f09471c4fc8911aa2d5ef6e0464d0f6cd8`) en un
+  directorio temporal. Sin red. El contrato
   entre repos de verdad (generar en cada herramienta e importar en
   CaseHunter/HunterSuite) vive en `HunterSuite/contract/bundle_contract.py`
   y necesita el job de workflow de abajo.
@@ -86,8 +88,10 @@ jobs:
   `tests/test_bundle_contract.py` builds a synthetic bundle with this
   tool's real producer, validates it against the contract CaseHunter
   enforces on import (entity types, severities, required fields) and
-  indexes/queues it through the local `hunter_bridge.py` copy in a
-  temporary directory. No network. The true cross-repo contract
+  indexes/queues it through the local `hunter_bridge.py` shim
+  (re-exporting `hunter-shared` v0.1.1, pinned by full commit SHA
+  `62ebe1f09471c4fc8911aa2d5ef6e0464d0f6cd8`) in a temporary directory. No
+  network. The true cross-repo contract
   (generate in every tool, import into CaseHunter/HunterSuite) lives in
   `HunterSuite/contract/bundle_contract.py` and needs the workflow job
   above.
