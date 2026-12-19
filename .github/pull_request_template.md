@@ -17,5 +17,4 @@
 - [ ] New UI strings in ES and EN
 - [ ] No real indicators, case data, credentials or samples anywhere
 - [ ] If shared behaviour changed: landed in `hunter-shared` first and
-      the pin bumped here (full SHA); if `ui_states.py` changed:
-      replicated identically in the other repos
+      the pin bumped here (full SHA)
