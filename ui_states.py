@@ -5,8 +5,8 @@ Existing imports keep working; new code should import from
 """
 from hunter_shared.ui_states import *  # noqa: F401,F403
 from hunter_shared.ui_states import (  # noqa: F401
-    DENSITIES,
     DEFAULT_DENSITY,
+    DENSITIES,
     EXPORT_SHORTCUT,
     MESSAGES,
     PALETTES,
