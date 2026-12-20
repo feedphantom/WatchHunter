@@ -7,6 +7,18 @@ See `RELEASING.md` for how a release is cut; tags and GitHub Releases are publis
 
 ## [Unreleased]
 
+### Added
+
+- «Ya visto en la suite» panel (tanda 4): the open alert detail checks
+  the shared local index for prior mentions of its extracted CVE /
+  domain / IP / hash entities (URL indicators by host; products and
+  rule keywords excluded as too broad), capped at 8 entities per panel
+  with an on-screen note when the alert carries more. Reuses
+  hunter-shared `find_prior_mentions` / `render_prior_mentions` as
+  InfoHunter does: read-only, no network, no automatic attribution;
+  the alert's own indexed row is excluded, and a missing index renders
+  an honest empty panel without creating anything.
+
 ### Changed
 
 - `hunter-shared` pin bumped to v0.3.0 (full commit SHA): FTS5 search
