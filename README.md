@@ -184,7 +184,7 @@ Saved alerts are published to the suite’s local index when querying, reevaluat
 - `examples/demo-feed.xml`: fictional offline fixture.
 - `tests/`: unittest and Streamlit AppTest tests.
 
-The suite’s shared contract lives in the `hunter-shared` package (v0.2.0, pinned by full commit SHA `f3da90318bef125f8499b62f547b0c02551b5ea0` in `requirements.txt`, `requirements-lock.txt` and `pyproject.toml`); `hunter_common.py` and `hunter_bridge.py` are thin local compatibility shims re-exporting it, and `ui_states.py` is likewise a thin shim over `hunter_shared.ui_states`. The requirements and the launcher ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
+The suite’s shared contract lives in the `hunter-shared` package (v0.3.0, pinned by full commit SHA `4eccd9aa41dd5556f52fe4ef87e2fb65ab563c6e` in `requirements.txt`, `requirements-lock.txt` and `pyproject.toml`); `hunter_common.py` and `hunter_bridge.py` are thin local compatibility shims re-exporting it, and `ui_states.py` is likewise a thin shim over `hunter_shared.ui_states`. The requirements and the launcher ship with this installation. This application works on its own; sidebar links open the other applications if they are already running.
 
 ## Quality checks / Comprobaciones de calidad
 

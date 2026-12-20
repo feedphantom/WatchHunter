@@ -20,8 +20,8 @@ the pull request that introduced it.
 1. Preflight on `main`: CI green; `CHANGELOG.md` `Unreleased` lists
    every user-visible change since the last tag (honest
    limits included, synthetic/demo data labelled as such);
-   the `hunter-shared` pin is v0.2.0 at full commit SHA
-   `f3da90318bef125f8499b62f547b0c02551b5ea0` in `requirements.txt`,
+   the `hunter-shared` pin is v0.3.0 at full commit SHA
+   `4eccd9aa41dd5556f52fe4ef87e2fb65ab563c6e` in `requirements.txt`,
    `requirements-lock.txt` and `pyproject.toml`.
 2. Choose the version: patch for fixes only, minor for added
    features (the usual case while `Unreleased` has an `Added`
@@ -43,8 +43,8 @@ the pull request that introduced it.
 ## Shared code
 
 The shared bundle contract, bridge and suite UI helpers live in the
-`hunter-shared` package, pinned here at v0.2.0 by full commit SHA
-`f3da90318bef125f8499b62f547b0c02551b5ea0` in `requirements.txt`,
+`hunter-shared` package, pinned here at v0.3.0 by full commit SHA
+`4eccd9aa41dd5556f52fe4ef87e2fb65ab563c6e` in `requirements.txt`,
 `requirements-lock.txt` and `pyproject.toml`.
 `hunter_common.py` and `hunter_bridge.py` are thin local compatibility
 shims re-exporting the package (the branding wrappers pass this
