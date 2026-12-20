@@ -31,6 +31,7 @@ from watchhunter.notifications import (
     save_settings,
     send_test_notification,
 )
+from watchhunter.prior_mentions import render_prior_panel
 from watchhunter.sources import DEFAULT_SOURCE_IDS, SOURCE_BY_ID, SOURCES
 from watchhunter.user_feeds import MAX_FEED_ENTRIES, MAX_USER_FEEDS, feed_source_id, is_user_feed_source
 
@@ -371,6 +372,7 @@ def news(store):
         st.caption(t("Sin CVE, productos ni IoC detectados en el título o resumen.", "No CVEs, products or IoCs detected in the title or summary."))
     st.caption(t("Extracción automática del texto del aviso; no valida que un indicador sea malicioso ni atribuye actividad.",
                  "Automatic extraction from advisory text; it does not validate that an indicator is malicious or attribute activity."))
+    render_prior_panel(row, language=st.session_state.get("ui_language", "es"))
     new_status = st.selectbox(t("Estado de revisión", "Review status"), list(STATUSES), index=STATUSES.index(row["status"]), format_func=status_name, key=f"review-{selected}-{row['status']}")
     if st.button(t("Guardar revisión", "Save review"), type="primary"):
         store.set_status(selected, new_status)

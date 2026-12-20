@@ -166,6 +166,8 @@ Ransomwhere links are retained when a record has an HTTP(S) reference; otherwise
 
 Fixed adapters use fixed HTTPS endpoints, verified TLS, and the system certificate store when `truststore` is available. Connection timeout is 5 seconds and each read is limited to 25 seconds; decompressed responses are limited to 8 MiB. They follow at most two HTTPS redirects to the same origin or CERT-FR’s official migration domain and do not query links found inside content. RSS/Atom parsing rejects DTDs and entity declarations, including UTF-16. HTML summaries are converted to text. Matching happens locally; your targets are not sent to sources.
 
+The open alert detail shows a **«Ya visto en la suite» / “Already seen in the suite”** panel: prior mentions of its extracted CVE/domain/IP/hash entities (max 8, URL indicators by host) in the shared local index, via hunter-shared `find_prior_mentions`. Read-only and offline, never automatic attribution; the alert's own indexed row is excluded and a missing index stays an honest empty panel.
+
 Saved alerts are published to the suite’s local index when querying, reevaluating, and saving reviews, even if the Hub is closed. Indexing uses small batches and preserves dates and decisions; an index failure is shown as a warning and does not undo successful collection. The Updates filters define exactly which set is sent to a case. `HUNTER_SUITE_DIR` can change the shared directory (by default, `HunterSuite/data` alongside the installations). The demo retains its fictional marker in the index and case.
 
 ## Structure
