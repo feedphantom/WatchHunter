@@ -1,7 +1,7 @@
 # Direct dependencies only, no transitive freeze. See pyproject.toml
 # for the same list plus the [dev] extra (ruff + coverage).
 streamlit==1.68.0
-pandas==2.3.3
+pandas==3.1.2
 requests==2.34.2
 truststore==0.10.5
 # hunter-shared v0.3.0 (shared bundle contract/interchange/UI/reports;
