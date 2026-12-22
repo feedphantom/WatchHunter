@@ -34,7 +34,7 @@ truststore==0.10.5
 typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
-watchdog==6.0.0
+watchdog==7.1.1
 # hunter-shared v0.3.0 (shared bundle contract/interchange/UI/reports;
 # pinned by full commit SHA, bumped in a reviewed PR per release)
 hunter-shared @ git+https://github.com/feedphantom/hunter-shared.git@4eccd9aa41dd5556f52fe4ef87e2fb65ab563c6e
