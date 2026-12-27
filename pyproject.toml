@@ -15,7 +15,7 @@ description = "Public-source monitoring and alerts (Hunter suite)"
 requires-python = ">=3.11"
 dependencies = [
     "streamlit==1.68.0",
-    "pandas==2.3.3",
+    "pandas==3.1.2",
     "requests==2.34.2",
     "truststore==0.10.5",
     # hunter-shared v0.3.0, pinned by full commit SHA (see requirements.txt)
